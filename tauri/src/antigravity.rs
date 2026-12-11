@@ -108,15 +108,16 @@ impl Tasks {
     fn read(&mut self, local: &Path, roaming: &Path) -> Option<Value> {
         let executable = executable(local);
         let port = debug_port(roaming, &executable)?;
-        if self.connection.as_ref().is_none_or(|(old, _)| *old != port) {
-            let debugger = renderer(&executable, port)?;
-            self.connection = Some((port, debugger));
+        if let Some((_, debugger)) = self.connection.as_mut().filter(|(old, _)| *old == port) {
+            let current =
+                debugger.evaluate("window.__closureAntigravityTasks?.snapshot() ?? false")?;
+            if current != false {
+                return Some(current);
+            }
+        } else {
+            self.connection = Some((port, renderer(&executable, port)?));
         }
         let (_, debugger) = self.connection.as_mut()?;
-        let current = debugger.evaluate("window.__closureAntigravityTasks?.snapshot() ?? false")?;
-        if current != false {
-            return Some(current);
-        }
         debugger.evaluate(&format!(
             "(() => {{
                 const errors = (() => {{const module = {{}}; {ERROR_SUMMARY}\nreturn module.exports}})();
@@ -131,14 +132,19 @@ impl Tasks {
         if snapshot.is_none() {
             self.connection = None;
         }
-        let conversations = snapshot.as_ref().and_then(|value| {
+        self.update(snapshot.as_ref(), account)
+    }
+
+    fn update(&mut self, snapshot: Option<&Value>, account: Value) -> Host {
+        let conversations = snapshot.and_then(|value| {
+            let rows = value["conversations"].as_array()?;
             self.instance = value["instance"].as_str()?.to_owned();
-            value["conversations"].as_array().cloned()
+            Some(rows.clone())
         });
         Host {
             instance: self.instance.clone(),
             connected: conversations.is_some() || account.is_object(),
-            conversations: conversations.unwrap_or_default(),
+            conversations,
             account: if account.is_object() {
                 account
             } else {
@@ -158,6 +164,62 @@ impl Tasks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        linked::{Hub, ANTIGRAVITY},
+        settings::Settings,
+    };
+
+    #[test]
+    fn completion_counts_survive_missing_task_snapshots() {
+        let hub = Hub::default();
+        let settings = Settings {
+            antigravity_linked: true,
+            ..Default::default()
+        };
+        let mut tasks = Tasks::default();
+        let snapshot = |instance: &str, count: u64| {
+            json!({"instance":instance,"conversations":[{
+                "id":"chat","lastActivityAt":100,"work":{"active":false,"mode":"idle"},
+                "turnEnd":{"kind":"completed","seq":count}
+            }]})
+        };
+        let mut poll = |snapshot: Option<&Value>, account: Value| {
+            hub.set(ANTIGRAVITY, tasks.update(snapshot, account));
+            hub.snapshot(settings)
+        };
+        let quota = json!({"accountStatus":"ready","quota":[]});
+        let completed = snapshot("renderer", 5);
+        assert_eq!(
+            poll(Some(&snapshot("renderer", 4)), Value::Null)["turnEnd"]["seq"],
+            0
+        );
+        assert_eq!(poll(Some(&completed), Value::Null)["turnEnd"]["seq"], 1);
+
+        let gap = poll(None, quota.clone());
+        assert_eq!(
+            gap["closureCompanion"]["accounts"][0]["accountStatus"],
+            "ready"
+        );
+        assert!(gap["closureCompanion"]["focusKey"].is_null());
+        assert_eq!(poll(Some(&completed), Value::Null)["turnEnd"]["seq"], 1);
+
+        poll(None, quota);
+        poll(None, Value::Null);
+        let next = snapshot("renderer", 6);
+        assert_eq!(poll(Some(&next), Value::Null)["turnEnd"]["seq"], 2);
+        assert_eq!(poll(Some(&next), Value::Null)["turnEnd"]["seq"], 2);
+        assert_eq!(
+            poll(Some(&snapshot("new-renderer", 20)), Value::Null)["turnEnd"]["seq"],
+            2
+        );
+
+        let empty = json!({"instance":"new-renderer","conversations":[]});
+        assert!(poll(Some(&empty), Value::Null)["closureCompanion"]["focusKey"].is_null());
+        assert_eq!(
+            poll(Some(&snapshot("new-renderer", 1)), Value::Null)["turnEnd"]["seq"],
+            3
+        );
+    }
 
     #[test]
     #[ignore = "requires the CDP-enabled Antigravity desktop app"]

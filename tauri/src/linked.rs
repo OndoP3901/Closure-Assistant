@@ -34,7 +34,8 @@ pub fn enabled(settings: Settings, host: usize) -> bool {
 pub struct Host {
     pub instance: String,
     pub connected: bool,
-    pub conversations: Vec<Value>,
+    // None means the task feed was unavailable. An empty list confirms there are no tasks.
+    pub conversations: Option<Vec<Value>>,
     pub account: Value,
 }
 
@@ -55,9 +56,11 @@ impl Hub {
     pub fn set(&self, index: usize, host: Host) {
         let mut state = self.0.lock().unwrap();
         let prior = &state.hosts[index];
-        if !host.connected || !prior.connected || host.instance != prior.instance {
+        if host.instance != prior.instance {
             state.previous[index] = host
                 .conversations
+                .as_deref()
+                .unwrap_or_default()
                 .iter()
                 .filter_map(|value| Some((value["id"].as_str()?.to_owned(), counters(value))))
                 .collect();
@@ -99,8 +102,11 @@ impl Hub {
                 &json!({"host":HOSTS[index], "name":NAMES[index], "connected":true}),
             ));
             accounts.push(Value::Object(account));
+            let Some(conversations) = &host.conversations else {
+                continue;
+            };
             let mut next = HashMap::new();
-            for conversation in &host.conversations {
+            for conversation in conversations {
                 let Some(id) = conversation["id"].as_str() else {
                     continue;
                 };
@@ -262,7 +268,7 @@ pub fn read_dsh(directory: &Path, timestamp: u64) -> Host {
     Host {
         instance: instance.into(),
         connected: true,
-        conversations,
+        conversations: Some(conversations),
         account: with(
             &state["closureCompanion"],
             json!({"host":"dsh","source":"official","quota":[],

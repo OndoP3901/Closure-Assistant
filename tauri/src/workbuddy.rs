@@ -304,11 +304,12 @@ impl WorkBuddy {
             instance: self.instance.clone(),
             connected: true,
             account: credits(&snapshot["billing"]),
-            conversations: self
-                .sessions
-                .iter()
-                .map(|(id, state)| state.snapshot(id, timestamp))
-                .collect(),
+            conversations: Some(
+                self.sessions
+                    .iter()
+                    .map(|(id, state)| state.snapshot(id, timestamp))
+                    .collect(),
+            ),
         })
     }
 }
@@ -340,26 +341,18 @@ mod tests {
         let mut buddy = WorkBuddy::default();
         let base = json!({"instance":"fixture","sequence":0,"sessions":[{"id":"old","state":"working"}],"events":[]});
         assert_eq!(
-            buddy.update(&base, 10).unwrap().conversations[0]["id"],
+            buddy.update(&base, 10).unwrap().conversations.unwrap()[0]["id"],
             "old"
         );
         let next = json!({"instance":"fixture","sequence":2,
             "sessions":[{"id":"main","state":"working"},{"id":"quiet","state":"pending"}],
             "events":[{"seq":1,"id":"old","kind":"start"},{"seq":2,"id":"main","kind":"start"}]});
-        let host = buddy.update(&next, 20).unwrap();
-        assert_eq!(host.conversations.len(), 2);
-        assert!(host.conversations.iter().all(|row| row["id"] != "old"));
-        let main = host
-            .conversations
-            .iter()
-            .find(|row| row["id"] == "main")
-            .unwrap();
+        let rows = buddy.update(&next, 20).unwrap().conversations.unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| row["id"] != "old"));
+        let main = rows.iter().find(|row| row["id"] == "main").unwrap();
         assert_eq!(main["turnStartSeq"], 1);
-        let quiet = host
-            .conversations
-            .iter()
-            .find(|row| row["id"] == "quiet")
-            .unwrap();
+        let quiet = rows.iter().find(|row| row["id"] == "quiet").unwrap();
         assert_eq!(quiet["turnStartSeq"], 0);
         assert_eq!(quiet["work"]["active"], true);
     }

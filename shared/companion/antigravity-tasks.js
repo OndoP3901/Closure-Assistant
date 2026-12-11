@@ -1,6 +1,9 @@
 function installAntigravityTasks(createLinkedState) {
   if (window !== top) return null
-  if (window.__closureAntigravityTasks) return window.__closureAntigravityTasks.snapshot()
+  const version = 2
+  const existing = window.__closureAntigravityTasks
+  if (existing?.version === version) return existing.snapshot()
+  existing?.dispose()
 
   function findStore() {
     const shell = document.querySelector('.agy-shell, .agy-inset-shell')
@@ -33,6 +36,18 @@ function installAntigravityTasks(createLinkedState) {
   const tracked = new Map()
   let previous, lease = Date.now()
 
+  function eligible(id, summary) {
+    const metadata = summary.trajectoryMetadata
+    return /^[\w-]{1,128}$/.test(id) && !metadata?.parentConversationId &&
+      !metadata?.isBattleModeFork && !metadata?.sourceMetadata?.hideFromConversationList &&
+      !internalTrajectories.has(summary.trajectoryType)
+  }
+
+  function forget(id) {
+    tracked.delete(id)
+    state.remove(id)
+  }
+
   function read() {
     const slice = store.getState().trajectorySummaries
     if (!slice?.hasLoadedInitialSummaries) {
@@ -44,16 +59,17 @@ function installAntigravityTasks(createLinkedState) {
     const baseline = previous === undefined
     const at = Date.now()
     for (const [id, summary] of Object.entries(summaries)) {
-      if (summary === previous?.[id]) continue
-      const metadata = summary.trajectoryMetadata
-      if (!/^[\w-]{1,128}$/.test(id) || metadata?.parentConversationId ||
-          metadata?.isBattleModeFork || metadata?.sourceMetadata?.hideFromConversationList ||
-          internalTrajectories.has(summary.trajectoryType)) continue
+      const prior = previous?.[id]
+      if (summary === prior) continue
+      if (!eligible(id, summary)) {
+        forget(id)
+        continue
+      }
       const older = tracked.get(id)
       const active = !summary.killed && (summary.notFullyIdle === true || [running, canceling, busy].includes(summary.status))
       const cancelRequested = summary.status === canceling || older?.cancelRequested === true
       if (active && !older?.active) {
-        if (baseline) state.seed(id, true, at)
+        if (baseline || (prior && !eligible(id, prior))) state.seed(id, true, at)
         else state.event(id, 'start', {}, at)
         tracked.set(id, { active, at, cancelRequested: summary.status === canceling })
       } else if (!active && older?.active && (summary.status === idle || summary.killed)) {
@@ -67,23 +83,18 @@ function installAntigravityTasks(createLinkedState) {
         tracked.set(id, { active, at })
       } else if (active && older?.active) {
         older.cancelRequested = cancelRequested
-        if (summary.stepCount !== previous?.[id]?.stepCount) {
+        if (summary.stepCount !== prior?.stepCount) {
           state.event(id, 'mode', { mode: 'thinking' }, at)
           older.at = at
         }
       }
     }
     for (const id of tracked.keys()) {
-      if (Object.hasOwn(summaries, id)) continue
-      state.remove(id)
-      tracked.delete(id)
+      if (!Object.hasOwn(summaries, id)) forget(id)
     }
     if (tracked.size > 128) {
       const older = [...tracked].sort((a, b) => Number(a[1].active) - Number(b[1].active) || a[1].at - b[1].at)
-      for (const [id] of older.slice(0, tracked.size - 128)) {
-        tracked.delete(id)
-        state.remove(id)
-      }
+      for (const [id] of older.slice(0, tracked.size - 128)) forget(id)
     }
     previous = summaries
   }
@@ -94,6 +105,7 @@ function installAntigravityTasks(createLinkedState) {
     if (Date.now() - lease > 15000) window.__closureAntigravityTasks?.dispose()
   }, 5000)
   const observer = {
+    version,
     snapshot() {
       lease = Date.now()
       return { instance, conversations: state.snapshot().conversations }

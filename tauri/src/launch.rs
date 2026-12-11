@@ -1,4 +1,12 @@
-use std::{fs, io::Write, path::Path};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::Path,
+    process::{Command, Output, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use serde::Deserialize;
 
@@ -53,6 +61,50 @@ const DSH_RUNTIME_FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../shared/companion/error-summary.cjs"),
     ),
 ];
+
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Runs a theme helper and collects its output, killing it once it outlives the timeout.
+fn run_within(command: &mut Command, timeout: Duration) -> std::io::Result<Option<Output>> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut buffer = Vec::new();
+        let _ = stdout.read_to_end(&mut buffer);
+        let _ = out_tx.send(buffer);
+    });
+    thread::spawn(move || {
+        let mut buffer = Vec::new();
+        let _ = stderr.read_to_end(&mut buffer);
+        let _ = err_tx.send(buffer);
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    // A helper can leave a client it started holding the pipes, so never wait for EOF forever.
+    let grace = Duration::from_secs(2);
+    Ok(Some(Output {
+        status,
+        stdout: out_rx.recv_timeout(grace).unwrap_or_default(),
+        stderr: err_rx.recv_timeout(grace).unwrap_or_default(),
+    }))
+}
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -125,13 +177,14 @@ impl Agent {
                 command.arg(mode);
             }
         }
-        let output = command.output().map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                "请安装 Node.js 22 或更新版本，然后重启桌宠。".into()
-            } else {
-                format!("{name} 主题启动失败（{error}）")
+        let output = match run_within(&mut command, LAUNCH_TIMEOUT) {
+            Ok(Some(output)) => output,
+            Ok(None) => return Err(format!("{name} 启动超时（30 秒），请稍后重试。")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err("请安装 Node.js 22 或更新版本，然后重启桌宠。".into())
             }
-        })?;
+            Err(error) => return Err(format!("{name} 主题启动失败（{error}）")),
+        };
         if output.status.success() {
             if let Some(executable) = dsh_executable {
                 windows::show_application(&executable);
@@ -180,6 +233,25 @@ fn install_theme_files(directory: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helper_output_is_collected_and_slow_helpers_time_out() {
+        let mut quick = windows::command(Path::new("cmd.exe"));
+        quick.args(["/c", "echo ready"]);
+        let output = run_within(&mut quick, LAUNCH_TIMEOUT)
+            .unwrap()
+            .expect("the helper finished");
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("ready"));
+
+        let mut slow = windows::command(Path::new("cmd.exe"));
+        slow.args(["/c", "ping -n 20 127.0.0.1 >nul"]);
+        let started = Instant::now();
+        assert!(run_within(&mut slow, Duration::from_secs(1))
+            .unwrap()
+            .is_none());
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
 
     #[test]
     #[ignore = "opens the locally installed Antigravity desktop app"]

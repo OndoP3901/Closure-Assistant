@@ -141,12 +141,13 @@ impl Codex {
         Host {
             instance: self.instance.clone(),
             connected: true,
-            conversations: self
-                .threads
-                .iter()
-                .filter(|(_, thread)| !thread.hidden)
-                .map(|(id, thread)| thread.state.snapshot(id, at))
-                .collect(),
+            conversations: Some(
+                self.threads
+                    .iter()
+                    .filter(|(_, thread)| !thread.hidden)
+                    .map(|(id, thread)| thread.state.snapshot(id, at))
+                    .collect(),
+            ),
             account: parse_official_limits(&snapshot["quota"]),
         }
     }
@@ -416,17 +417,18 @@ mod tests {
         codex.update(&snapshot(json!([start, child])), 0);
         let quiet = codex.update(&snapshot(json!([])), later);
         assert!(!codex.threads.contains_key("child"));
-        assert_eq!(quiet.conversations[0]["work"]["active"], false);
+        assert_eq!(quiet.conversations.unwrap()[0]["work"]["active"], false);
         for sequence in [3, 4] {
             let mut event = end.clone();
             event["sequence"] = json!(sequence);
             let host = codex.update(&snapshot(json!([event])), later);
-            assert_eq!(host.conversations[0]["turnEnd"]["seq"], 1);
-            assert_eq!(host.conversations[0]["turnEnd"]["kind"], "error");
-            assert_eq!(host.conversations[0]["errors"]["count"], 1);
+            let rows = host.conversations.unwrap();
+            assert_eq!(rows[0]["turnEnd"]["seq"], 1);
+            assert_eq!(rows[0]["turnEnd"]["kind"], "error");
+            assert_eq!(rows[0]["errors"]["count"], 1);
         }
         let expired = codex.update(&snapshot(json!([])), later + THREAD_RETENTION_MS);
-        assert!(expired.conversations.is_empty());
+        assert!(expired.conversations.unwrap().is_empty());
     }
 
     #[test]

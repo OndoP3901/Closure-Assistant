@@ -13,10 +13,10 @@ fn host(instance: &str, id: &str, at: u64, turns: u64) -> Host {
     Host {
         instance: instance.into(),
         connected: true,
-        conversations: vec![json!({
+        conversations: Some(vec![json!({
             "id": id, "lastActivityAt": at, "turnStartSeq": turns,
             "work": {"active": true, "mode": "thinking"}
-        })],
+        })]),
         account: json!({"source":"official"}),
     }
 }
@@ -63,7 +63,7 @@ fn tool_totals_ignore_legacy_notice_fields() {
     let time = now() - 100;
     let set = |index, at, tools| {
         let mut value = host("instance", "conversation", at, 1);
-        value.conversations[0]["tools"] = tools;
+        value.conversations.as_mut().unwrap()[0]["tools"] = tools;
         hub.set(index, value);
     };
     set(0, time, json!({"fail":0,"noticeCount":0}));

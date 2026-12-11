@@ -7,7 +7,7 @@ const { createLinkedState } = require('../../shared/companion/linked-state.cjs')
 
 const source = fs.readFileSync(path.resolve(__dirname, '../../shared/companion/antigravity-tasks.js'), 'utf8')
 
-function fixture(initial) {
+function fixture(initial, existing) {
   let slice = { hasLoadedInitialSummaries: true, summaries: initial }
   const listeners = new Set()
   const store = {
@@ -20,7 +20,10 @@ function fixture(initial) {
   const shell = { '__reactFiber$test': { memoizedProps: { value: { store } } } }
   const browser = { document: { querySelector: () => shell }, createLinkedState, crypto, setInterval, clearInterval }
   browser.window = browser.top = browser
-  vm.runInNewContext(`${source}\ninstallAntigravityTasks(createLinkedState)`, browser)
+  browser.__closureAntigravityTasks = existing
+  vm.runInNewContext(source, browser)
+  const install = () => browser.installAntigravityTasks(createLinkedState)
+  const initialSnapshot = install()
   const observer = browser.__closureAntigravityTasks
   return {
     update(summaries) {
@@ -30,6 +33,7 @@ function fixture(initial) {
     },
     stop: () => observer.dispose(),
     listeners,
+    initialSnapshot, install,
   }
 }
 
@@ -80,4 +84,43 @@ test('attaching during a task seeds work without reporting a new start', t => {
   assert.equal(prior.turnStartSeq, 0)
   assert.equal(prior.work.active, true)
   assert.equal(bridge.update({}).length, 0)
+})
+
+test('a tracked Antigravity task leaves the snapshot as soon as it becomes ineligible', t => {
+  const bridge = fixture({})
+  t.after(bridge.stop)
+  const running = { status: 2 }
+  const done = { status: 1, latestExecutorTerminationReason: 4 }
+  for (const excluded of [
+    { trajectoryMetadata: { sourceMetadata: { hideFromConversationList: true } } },
+    { trajectoryMetadata: { parentConversationId: 'parent' } },
+    { trajectoryMetadata: { isBattleModeFork: true } },
+    { trajectoryType: 22 },
+    { trajectoryType: 23 },
+  ]) {
+    bridge.update({ other: running, task: running })
+    const rows = bridge.update({ other: running, task: { ...running, ...excluded } })
+    assert.deepEqual(Array.from(rows, row => row.id), ['other'])
+    assert.equal(rows[0].work.active, true)
+
+    const visible = bridge.update({ other: running, task: running }).find(row => row.id === 'task')
+    assert.equal(visible.work.active, true)
+    assert.equal(visible.turnStartSeq, 0)
+    assert.equal(bridge.update({ other: running, task: done }).find(row => row.id === 'task').turnEnd.seq, 1)
+    bridge.update({ other: running })
+  }
+})
+
+test('attaching replaces a legacy observer and reconnecting reuses the current observer', t => {
+  let disposals = 0
+  const legacy = { snapshot: () => ({ instance: 'legacy' }), dispose: () => { disposals++ } }
+  const bridge = fixture({}, legacy)
+  t.after(bridge.stop)
+  assert.equal(disposals, 1)
+  assert.notEqual(bridge.initialSnapshot.instance, 'legacy')
+  bridge.update({ chat: { status: 2 } })
+  const reconnected = bridge.install()
+  assert.equal(reconnected.instance, bridge.initialSnapshot.instance)
+  assert.equal(reconnected.conversations[0].turnStartSeq, 1)
+  assert.equal(bridge.listeners.size, 1)
 })

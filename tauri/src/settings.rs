@@ -81,6 +81,7 @@ pub fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
 impl Runtime {
     pub fn load(directory: &Path, test: bool) -> io::Result<Self> {
         let pathname = directory.join("profile.json");
+        let mut notices = Vec::new();
         let profile = match read_json::<Profile>(&pathname, 1024 * 1024) {
             Ok(profile) => profile,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -88,16 +89,19 @@ impl Runtime {
                 write_json(&pathname, &profile)?;
                 profile
             }
-            Err(error) => return Err(error),
+            // An unreadable profile must never keep the pet from starting.
+            Err(_) => {
+                notices.push("设置文件无法读取，已使用默认设置。");
+                Profile::default()
+            }
         };
-        let mut startup_error = String::new();
         if !test && super::windows::set_startup(profile.settings.start_at_login).is_err() {
-            startup_error = "开机自启设置未生效，请在菜单中重试。".into();
+            notices.push("开机自启设置未生效，请在菜单中重试。");
         }
         Ok(Self {
             profile: Mutex::new(profile),
             pathname,
-            startup_error: Mutex::new(startup_error),
+            startup_error: Mutex::new(notices.join(" ")),
             test,
         })
     }
@@ -136,5 +140,35 @@ impl Runtime {
             self.startup_error.lock().unwrap().clear();
         }
         Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_profile_starts_with_default_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("profile.json"), b"{ \"settings\": ").unwrap();
+        let runtime = Runtime::load(directory.path(), true).unwrap();
+        assert!(!runtime.get().linked());
+        assert_eq!(runtime.get().theme_enabled, Settings::default().theme_enabled);
+        assert!(runtime.startup_error.lock().unwrap().contains("默认设置"));
+    }
+
+    #[test]
+    fn readable_profile_keeps_its_settings() {
+        let directory = tempfile::tempdir().unwrap();
+        let profile = Profile {
+            settings: Settings {
+                codex_linked: true,
+                ..Settings::default()
+            },
+        };
+        write_json(&directory.path().join("profile.json"), &profile).unwrap();
+        let runtime = Runtime::load(directory.path(), true).unwrap();
+        assert!(runtime.get().codex_linked);
+        assert!(runtime.startup_error.lock().unwrap().is_empty());
     }
 }
