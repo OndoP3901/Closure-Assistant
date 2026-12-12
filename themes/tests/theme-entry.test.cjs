@@ -53,7 +53,8 @@ test('automatic selection keeps the ordinary account rather than a project exper
 test('bundled palette applies base colors, fonts and semantic colors without native import',async()=>{
   const {css}=await buildPalette()
   for(const value of ['--color-surface:#0a0b16 !important','--color-text-primary:#eef0ff !important','--color-accent:#ff3ea5 !important',
-    '--diffs-addition-color-override:#35e0d0 !important','--font-ui-family:', '--font-code-family:'])assert.ok(css.includes(value),value)
+    '--diffs-addition-color-override:#35e0d0 !important','--font-ui-family:', '--font-code-family:',
+    '--codex-chat-font-family:', '--codex-chat-code-font-family:'])assert.ok(css.includes(value),value)
   assert.ok(css.startsWith('html[data-closure-decoration="on"]'))
   assert.ok(!css.includes('localStorage')&&!css.includes('prefers-color-scheme'))
 })

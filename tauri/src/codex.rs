@@ -1,8 +1,13 @@
 use std::{
     collections::{HashMap, HashSet},
     fs::File,
-    io::Read,
+    io::{BufRead, BufReader, Read, Write},
+    os::windows::process::CommandExt,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::Duration,
 };
 
 use serde_json::{json, Value};
@@ -22,6 +27,113 @@ pub struct Codex {
     instance: String,
     sequence: u64,
     threads: HashMap<String, Thread>,
+    local_quota: LocalQuota,
+}
+
+#[derive(Default)]
+struct LocalQuota {
+    generation: u64,
+    pending: Option<mpsc::Receiver<Option<Value>>>,
+    refresh_at: u64,
+    value: Value,
+}
+
+impl LocalQuota {
+    fn poll(&mut self, executable: &Path, home: &Path, generation: u64) -> &Value {
+        if self.generation != generation {
+            *self = Self {
+                generation,
+                ..Self::default()
+            };
+        }
+        let at = now();
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return &self.value,
+                result => {
+                    self.pending = None;
+                    self.value = result.ok().flatten().unwrap_or_default();
+                    self.refresh_at = at + if self.value.is_null() { 15_000 } else { 60_000 };
+                }
+            }
+        }
+        if at >= self.refresh_at {
+            let (tx, rx) = mpsc::channel();
+            self.pending = Some(rx);
+            let (exe, home) = (executable.to_owned(), home.to_owned());
+            thread::spawn(move || {
+                let _ = tx.send(read_local_quota(&exe, &home));
+            });
+        }
+        &self.value
+    }
+}
+
+// New Electron builds no longer accept mcp-request from the renderer.
+// Use only the CLI shipped alongside the verified Store executable.
+fn read_local_quota(executable: &Path, home: &Path) -> Option<Value> {
+    let cli = executable.parent()?.join("resources/codex.exe");
+    let mut child = Command::new(cli)
+        .args(["app-server", "--listen", "stdio://"])
+        .env("CODEX_HOME", home)
+        .current_dir(home)
+        .creation_flags(0x08000000) // CREATE_NO_WINDOW
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut input = child.stdin.take()?;
+    let output = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = request_limits(&mut input, BufReader::new(output.take(1024 * 1024)));
+        drop(input);
+        let _ = tx.send(result);
+    });
+    let result = rx.recv_timeout(Duration::from_secs(10)).ok().flatten();
+    for _ in 0..10 {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return result;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+fn request_limits(input: &mut impl Write, output: impl BufRead) -> Option<Value> {
+    let init = json!({"id":1,"method":"initialize","params":{"clientInfo":{
+        "name":"closure_companion","version":env!("CARGO_PKG_VERSION")
+    }}});
+    writeln!(input, "{init}").ok()?;
+    let mut initialized = false;
+    for line in output.lines() {
+        let message: Value = serde_json::from_str(&line.ok()?).ok()?;
+        if !initialized && message["id"] == 1 {
+            message["result"].as_object()?;
+            initialized = true;
+            writeln!(input, "{}", json!({"method":"initialized"})).ok()?;
+            writeln!(
+                input,
+                "{}",
+                json!({"id":2,"method":"account/rateLimits/read",
+                "params":{"excludeResetCreditDetails":true}})
+            )
+            .ok()?;
+        } else if initialized && message["id"] == 2 {
+            let result = &message["result"];
+            let limits = result
+                .pointer("/rateLimitsByLimitId/codex")
+                .unwrap_or(&result["rateLimits"]);
+            if !limits.is_object() || limits["limitId"].as_str().is_some_and(|id| id != "codex") {
+                return None;
+            }
+            return Some(json!({"rateLimits":limits}));
+        }
+    }
+    None
 }
 
 #[derive(Default)]
@@ -171,9 +283,20 @@ impl Codex {
             "window.__closureCodexObserver?.snapshot({instance}, {}, {official}) ?? false",
             self.sequence
         );
-        let snapshot = debugger.evaluate(&script)?;
+        let mut snapshot = debugger.evaluate(&script)?;
         if snapshot == false && debugger.evaluate(OBSERVER)? == true {
-            return debugger.evaluate(&script);
+            snapshot = debugger.evaluate(&script)?;
+        }
+        if !official || snapshot["needsLocalQuota"] != true || snapshot["instance"] != self.instance
+        {
+            self.local_quota = LocalQuota::default();
+        }
+        if official && snapshot["needsLocalQuota"] == true {
+            let generation = snapshot["accountGeneration"].as_u64()?;
+            let quota = self.local_quota.poll(&executable, &directory, generation);
+            if !quota.is_null() {
+                snapshot["quota"] = quota.clone();
+            }
         }
         snapshot.is_object().then_some(snapshot)
     }

@@ -55,4 +55,32 @@ test('Codex observer exports only local task metadata and account limits', async
   assert.doesNotMatch(JSON.stringify(state), /private|fake|remote/)
   assert.equal(observer.snapshot(state.instance, 5, false).events.length, 0)
   assert.equal(observer.snapshot(state.instance, 5, false).quota, undefined)
+  notice('account/rateLimits/updated', { rateLimits: { limitId: 'codex', primary: null, secondary: null } })
+  assert.equal(observer.snapshot(state.instance, 5, true).quota.rateLimits.primary.usedPercent, 20)
+  notice('account/updated', {})
+  const switched = observer.snapshot(state.instance, 5, true)
+  assert.equal(switched.accountGeneration, 1)
+  assert.equal(switched.quota, undefined)
+})
+
+test('Codex only requests local quota for official accounts after Electron drops mcp-request', async t => {
+  let attempts = 0
+  const page = {
+    location: { protocol: 'app:', hostname: '-', pathname: '/index.html', origin: 'app://-' },
+    crypto, setInterval, clearInterval, setTimeout, clearTimeout,
+    electronBridge: { sendMessageFromView() {
+      attempts++
+      throw Error('"mcp-request" is not implemented in Electron.')
+    } },
+    addEventListener() {}, removeEventListener() {},
+  }
+  page.window = page.top = page
+  vm.runInNewContext(source, page)
+  const observer = page.__closureCodexObserver
+  t.after(() => observer.dispose())
+  observer.snapshot('', 0, false)
+  await settle()
+  assert.equal(observer.snapshot('', 0, false).needsLocalQuota, false)
+  assert.equal(observer.snapshot('', 0, true).needsLocalQuota, true)
+  assert.equal(attempts, 1)
 })

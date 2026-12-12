@@ -1,7 +1,8 @@
 (() => {
   if (window !== window.top || location.protocol !== 'app:' || location.hostname !== '-' ||
       location.pathname !== '/index.html' || typeof window.electronBridge?.sendMessageFromView !== 'function') return false
-  if (window.__closureCodexObserver) return true
+  if (window.__closureCodexObserver?.version === 2) return true
+  window.__closureCodexObserver?.dispose()
 
   const instance = crypto.randomUUID()
   const events = []
@@ -14,6 +15,7 @@
   let quota
   let seeded = false
   let accountGeneration = 0
+  let legacyUnavailable = false
 
   function record(thread, kind, fields = {}) {
     if (typeof thread !== 'string' || !/^[\w-]{1,128}$/.test(thread)) return
@@ -41,7 +43,8 @@
     })
     Promise.resolve().then(() => window.electronBridge.sendMessageFromView({
       type: 'mcp-request', hostId: 'local', request: { id, method, params },
-    })).catch(() => {
+    })).catch(error => {
+      if (/mcp-request.*not implemented/i.test(String(error))) legacyUnavailable = true
       clearTimeout(expire)
       if (requests.delete(id)) fail?.()
     })
@@ -70,6 +73,7 @@
   function updateQuota(result) {
     const source = result?.rateLimitsByLimitId?.codex ?? result?.rateLimits
     if (!source || (source.limitId && source.limitId !== 'codex')) return
+    if (!source.primary && !source.secondary && !source.credits) return
     const window = value => value && ({
       usedPercent: value.usedPercent, windowDurationMins: value.windowDurationMins, resetsAt: value.resetsAt,
     })
@@ -78,7 +82,8 @@
       ? credits.balance : null
     quota = {
       rateLimits: {
-        primary: window(source.primary), secondary: window(source.secondary),
+        primary: window(source.primary) ?? quota?.rateLimits.primary,
+        secondary: window(source.secondary) ?? quota?.rateLimits.secondary,
         credits: credits ? { balance, unlimited: credits.unlimited === true } : quota?.rateLimits.credits,
       },
     }
@@ -189,17 +194,20 @@
     if (Date.now() - lease > 15000) window.__closureCodexObserver?.dispose()
   }, 5000)
   window.__closureCodexObserver = {
+    version: 2,
     snapshot(generation, after, official) {
       lease = Date.now()
-      if (!seeded) {
+      if (!seeded && !legacyUnavailable) {
         seeded = true
         request('thread/list', { limit: 100, archived: false }, result => {
           for (const thread of Array.isArray(result.data) ? result.data.slice(0, 100) : []) threadInfo(thread, true)
         }, () => { seeded = false })
       }
-      if (official && lease >= nextQuota) readQuota()
+      if (official && !legacyUnavailable && lease >= nextQuota) readQuota()
       return {
         instance,
+        accountGeneration,
+        needsLocalQuota: official && legacyUnavailable,
         events: generation === instance ? events.filter(event => event.sequence > after) : events,
         quota: official ? quota : undefined,
       }

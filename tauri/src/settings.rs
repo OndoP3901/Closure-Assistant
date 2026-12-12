@@ -153,7 +153,10 @@ mod tests {
         fs::write(directory.path().join("profile.json"), b"{ \"settings\": ").unwrap();
         let runtime = Runtime::load(directory.path(), true).unwrap();
         assert!(!runtime.get().linked());
-        assert_eq!(runtime.get().theme_enabled, Settings::default().theme_enabled);
+        assert_eq!(
+            runtime.get().theme_enabled,
+            Settings::default().theme_enabled
+        );
         assert!(runtime.startup_error.lock().unwrap().contains("默认设置"));
     }
 

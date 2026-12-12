@@ -37,13 +37,13 @@ html[data-closure-decoration="on"] .closure-decoration-titlebar {
   background-repeat: repeat, repeat, no-repeat, no-repeat;
   box-shadow: inset 0 -1px 0 var(--closure-line), inset 0 1px 0 rgb(255 255 255 / 5%);
 }
-html[data-closure-decoration="on"] [data-app-shell-frame] [data-app-navigation-rail],
-html[data-closure-decoration="on"] [data-app-shell-frame] .app-shell-left-panel:has([data-app-navigation-rail])::before {
+html[data-closure-decoration="on"] [data-app-shell-frame] [data-app-navigation-rail] {
   background: var(--closure-sidebar) !important;
 }
-/* Bridge the shell's titlebar inset without moving the navigation or its hit targets. */
-html[data-closure-decoration="on"] [data-app-shell-frame] .app-shell-left-panel:has([data-app-navigation-rail])::before {
+/* A separate application menu already fills the area above the rail. */
+html[data-closure-decoration="on"] [data-app-shell-frame]:where(:not([data-app-shell-application-menu-bar="true"])) .app-shell-left-panel:has([data-app-navigation-rail])::before {
   content: "";
+  background: var(--closure-sidebar) !important;
   position: absolute;
   inset-inline-start: 0;
   top: calc(-1 * var(--app-shell-titlebar-height, 0px));
@@ -63,6 +63,19 @@ html[data-closure-decoration="on"] :is(.closure-decoration-sidebar, .app-shell-l
 }
 html[data-closure-decoration="on"] [data-app-shell-frame] .app-shell-left-panel :is(.sidebar-navigation, [data-sidebar-navigation-root]) {
   background: var(--closure-sidebar) !important;
+}
+/* Limit the Medium face to Han characters and CJK punctuation. */
+@font-face {
+  font-family: "Closure Composer SC";
+  src: local("Source Han Sans SC Medium"), local("SourceHanSansSC-Medium"),
+       local("Noto Sans SC Medium"), local("Noto Sans SC");
+  font-variation-settings: "wght" 500;
+  unicode-range: U+3000-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF01-FF60, U+20000-323AF;
+}
+html[data-closure-decoration="on"] [data-composer-navigation-target="permissions"],
+html[data-closure-decoration="on"] [data-composer-trailing-controls] [data-reasoning-effort],
+html[data-closure-decoration="on"] [data-effort-header] [data-effort-only][data-accent] {
+  font-family: "Closure Composer SC", var(--font-ui-family);
 }
 @media screen and (forced-colors: none) {
   html[data-closure-decoration="on"] [data-app-action-sidebar-project-row][aria-expanded] {
@@ -105,10 +118,19 @@ html[data-closure-decoration="on"] [data-app-shell-frame] .app-shell-left-panel 
     outline: 1px solid var(--closure-composer-focus);
     outline-offset: -1px;
   }
-  /* Send, Queue and Steer share a button with Stop and Voice. Codex exposes
-     the action through its localized accessible name (composer.submitButtonTooltip). */
+  /* The model picker uses the raw blue token for its filled track. */
+  html[data-closure-decoration="on"] [data-model-picker-power-slider] {
+    --blue-400: var(--closure-line);
+  }
+  html[data-closure-decoration="on"] [data-composer-trailing-controls] [data-reasoning-effort],
+  html[data-closure-decoration="on"] [data-effort-header] [data-effort-only][data-accent] {
+    color: var(--closure-line);
+  }
+  /* Current builds distinguish Send and Stop by their fill utilities.
+     Keep the localized fallback for older composers. */
   html[data-closure-decoration="on"] [data-composer-trailing-controls]
-    button.size-token-button-composer:enabled:not([aria-disabled="true"], [aria-busy="true"]):is(
+    button.size-token-button-composer:not([data-composer-voice-start], [aria-busy="true"]):is(
+    .bg-composer-primary, .bg-neutral-solid,
     [aria-label="Send"], [aria-label="Queue"], [aria-label="Steer"], [aria-label="ላክ"], [aria-label="ወረፋ አስይዝ"],
     [aria-label="አቅጣጫ ስጥ"], [aria-label="إرسال"], [aria-label="إضافة إلى قائمة الانتظار"], [aria-label="توجيه"],
     [aria-label="Изпращане"], [aria-label="На опашка"], [aria-label="Насочване"], [aria-label="পাঠান"],
@@ -178,7 +200,7 @@ html[data-closure-decoration="on"]::before {
     radial-gradient(ellipse 130% 110% at 50% 0%, transparent var(--closure-crt-clear), var(--closure-crt-shade) 100%);
 }
 @media (forced-colors: active) {
-  html[data-closure-decoration="on"] .app-shell-left-panel:has([data-app-navigation-rail])::before { content: none; }
+  html[data-closure-decoration="on"] [data-app-shell-frame] .app-shell-left-panel:has([data-app-navigation-rail])::before { content: none; }
   html[data-closure-decoration="on"]::before { content: none; }
   html[data-closure-decoration="on"] :is(.closure-decoration-titlebar, .closure-decoration-workspace, [data-app-navigation-rail]) {
     background-image: none;
