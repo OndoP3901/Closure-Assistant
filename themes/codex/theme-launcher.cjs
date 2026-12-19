@@ -49,12 +49,27 @@ async function startPackaged(pkg,profile,codexHome,port) {
     $env:CODEX_ELECTRON_START_IN_BACKGROUND=$null
     $env:CODEX_ELECTRON_USER_DATA_PATH=$env:CLOSURE_THEME_PROFILE
     $env:CODEX_HOME=$env:CLOSURE_THEME_HOME
-    try {
+    if ($env:CLOSURE_THEME_FAMILY -and $env:CLOSURE_THEME_APP_ID) {
+      # Preserve MSIX identity and the original theme environment.
+      $data = @{home=$env:CLOSURE_THEME_HOME;profile=$env:CLOSURE_THEME_PROFILE;exe=$env:CLOSURE_THEME_EXE;arguments=$env:CLOSURE_THEME_ARGS} | ConvertTo-Json -Compress
+      $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($data))
+      $inner = @'
+$ErrorActionPreference='Stop'
+$config=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('PAYLOAD')) | ConvertFrom-Json
+$env:ELECTRON_RUN_AS_NODE=$null
+$env:CODEX_ELECTRON_START_IN_BACKGROUND=$null
+$env:CODEX_ELECTRON_USER_DATA_PATH=$config.profile
+$env:CODEX_HOME=$config.home
+$launch=@{FilePath=$config.exe;WorkingDirectory=(Split-Path -LiteralPath $config.exe)}
+if ($config.arguments) { $launch.ArgumentList=$config.arguments }
+Start-Process @launch -NoNewWindow
+'@
+      $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner.Replace('PAYLOAD',$payload)))
+      Invoke-CommandInDesktopPackage -PreventBreakaway -PackageFamilyName $env:CLOSURE_THEME_FAMILY -AppId $env:CLOSURE_THEME_APP_ID -Command (Join-Path $PSHOME 'powershell.exe') -Args ('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+$encoded)
+    } else {
       $launch = @{ FilePath = $env:CLOSURE_THEME_EXE; WorkingDirectory = (Split-Path -LiteralPath $env:CLOSURE_THEME_EXE) }
       if ($env:CLOSURE_THEME_ARGS) { $launch.ArgumentList = $env:CLOSURE_THEME_ARGS }
       Start-Process @launch
-    } catch {
-      Invoke-CommandInDesktopPackage -PackageFamilyName $env:CLOSURE_THEME_FAMILY -AppId $env:CLOSURE_THEME_APP_ID -Command $env:CLOSURE_THEME_EXE -Args $env:CLOSURE_THEME_ARGS
     }
     $true
   `,{CLOSURE_THEME_PROFILE:profile || '',CLOSURE_THEME_HOME:codexHome,CLOSURE_THEME_FAMILY:pkg.family,

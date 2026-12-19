@@ -8,7 +8,7 @@
 
 桌宠支持 Windows 10 和 11 的 64 位系统，需要 Microsoft Edge WebView2 Runtime。Windows 11 通常已自带，缺少时可从微软安装。[WebView2 下载](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)
 
-1. [下载 v1.1.0 Windows x64 完整 ZIP](https://github.com/OndoP3901/Closure-Codex/releases/download/v1.1.0/Closure-Codex-v1.1.0-win-x64.zip) 并解压。可在[发行说明](https://github.com/OndoP3901/Closure-Codex/releases/tag/v1.1.0)核对 SHA-256，也可以[从源码构建](#构建与测试桌宠)。
+1. [下载 v1.2.0 Windows x64 完整 ZIP](https://github.com/OndoP3901/Closure-Codex/releases/download/v1.2.0/Closure-Codex-v1.2.0-win-x64.zip) 并解压。可在[发行说明](https://github.com/OndoP3901/Closure-Codex/releases/tag/v1.2.0)核对 SHA-256，也可以[从源码构建](#构建与测试桌宠)。
 2. 双击解压目录或 Release 构建目录中的 `closure-companion-tauri.exe` 启动桌宠。默认的本地构建路径是 `tauri/target/release/closure-companion-tauri.exe`。
 3. **左键点击**触发互动，**按住左键拖动**可以换位置，**右键**打开设置或退出。**按一下鼠标滚轮**可查看已连接账户的额度或余额，以及当前对话已上报的本轮和累计 Token 用量。
 

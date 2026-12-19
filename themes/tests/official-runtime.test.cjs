@@ -30,7 +30,18 @@ test('process discovery returns an empty list when no Codex process matches',win
   assert.deepEqual(await getProcesses({executable}),[])
 })
 
-test('registered executable launch preserves the original home, profile and arguments on Windows',windowsOnly,async t=>{
+test('direct launch preserves the original home, profile and arguments on Windows',windowsOnly,t=>checkLaunch(t,{}))
+
+test('Store launch preserves Codex package identity, home, profile and arguments',windowsOnly,async t=>{
+  const pkg=await powershellJson(`
+    $p=Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1
+    if($p){[pscustomobject]@{family=$p.PackageFamilyName;fullName=$p.PackageFullName;appId='App'}}
+  `)
+  if(!pkg)return t.skip('Store Codex is not installed')
+  await checkLaunch(t,pkg)
+})
+
+async function checkLaunch(t,pkg){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'closure-codex-'))
   t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}))
   const profile=path.join(root,'用户 配置')
@@ -41,17 +52,24 @@ test('registered executable launch preserves the original home, profile and argu
 using System;
 using System.IO;
 public class ThemeLaunchTest {
+  [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+  static extern int GetCurrentPackageFullName(ref int length, System.Text.StringBuilder name);
   public static void Main(string[] args) {
-    File.WriteAllLines(Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME"), "args.txt"), args);
+    var name = new System.Text.StringBuilder(512);
+    int length = name.Capacity;
+    var home = Environment.GetEnvironmentVariable("CODEX_HOME");
+    if (GetCurrentPackageFullName(ref length, name) == 0) File.WriteAllText(Path.Combine(home, "identity.txt"), name.ToString());
+    File.WriteAllLines(Path.Combine(home, "args.txt"), args);
   }
 }
 '@
   `,{TEST_EXE:executable})
-  await startPackaged({executable},profile,root,19339)
+  await startPackaged({...pkg,executable},profile,root,19339)
   let args
   for(let n=0;n<50&&!args;n++){
     args=await fs.readFile(path.join(root,'args.txt'),'utf8').catch(()=>null)
     if(!args)await delay(50)
   }
   assert.deepEqual(args?.trim().split(/\r?\n/),['--remote-debugging-address=127.0.0.1','--remote-debugging-port=19339','--user-data-dir='+profile])
-})
+  if(pkg.fullName)assert.equal(await fs.readFile(path.join(root,'identity.txt'),'utf8'),pkg.fullName)
+}
