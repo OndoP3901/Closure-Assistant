@@ -92,7 +92,12 @@ cargo build --locked --release
 
 构建完成后，从仓库根目录直接打开 `tauri/target/release/closure-companion-tauri.exe`。如果设置了 `CARGO_TARGET_DIR`，请打开该目标目录下 `release/` 中的 EXE。
 
-发布 GitHub Release 时，附件只上传完整 ZIP，并在发布说明中写入该 ZIP 的 SHA-256。
+### GitHub Release 发布规范
+
+- Git 标签使用 `v主版本号.次版本号.修订号`，例如 `v1.2.0`。
+- Release 标题统一为 `Closure Codex <Git 标签>`。例如，标签为 `v1.2.0` 时，标题必须为 `Closure Codex v1.2.0`。
+- 附件只上传完整 ZIP，并在发布说明中写入该 ZIP 的 SHA-256。
+- 发布前核对标题中的大小写和空格，确认版本号与 Git 标签、ZIP 文件名一致。
 
 ### 测试主题与联动
 
