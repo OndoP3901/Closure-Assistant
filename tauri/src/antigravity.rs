@@ -43,7 +43,7 @@ pub fn account(local: &Path, roaming: &Path) -> Option<Value> {
     Some(
         debugger
             .evaluate(QUOTA)
-            .filter(Value::is_object)
+            .filter(|value| value["accountStatus"].is_string() && value["quota"].is_array())
             .unwrap_or_else(|| json!({"quota":[],"accountStatus":"unavailable"})),
     )
 }

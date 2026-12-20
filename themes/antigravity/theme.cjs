@@ -3,7 +3,7 @@ const path = require('node:path')
 const { spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { setTimeout: delay } = require('node:timers/promises')
-const { connect, evaluate } = require('../workbuddy/lib/cdp.cjs')
+const { connect, connectBrowser, evaluate } = require('../workbuddy/lib/cdp.cjs')
 const { powershellJson } = require('../workbuddy/lib/windows.cjs')
 
 const root = path.join(process.env.LOCALAPPDATA, 'ClosureAntigravityTheme')
@@ -18,15 +18,7 @@ const alive = pid => {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
-async function writeJson(file, value) {
-  const temporary = `${file}.${randomUUID()}.tmp`
-  try {
-    await fs.writeFile(temporary, JSON.stringify(value))
-    await fs.rename(temporary, file)
-  } finally {
-    await fs.rm(temporary, { force: true })
-  }
-}
+const { writeJson } = require('../state-file.cjs')
 
 async function getJson(port, endpoint) {
   const response = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
@@ -219,7 +211,7 @@ async function worker(id) {
   if (session?.id !== id || (await browserFor(session.pid)).browser !== session.browser) return
   const { stop, ready } = files(id)
   const css = await fs.readFile(path.join(__dirname, 'theme.css'), 'utf8')
-  const anchor = await connect(session.browser, session.port)
+  const anchor = await connectBrowser(session.browser, session.port)
   const entries = new Map()
   try {
     while (!anchor.closed && !await fs.stat(stop).then(() => true, () => false)) {
@@ -316,12 +308,13 @@ async function main(mode, id) {
       return
     }
     const existing = previous && await browserFor(previous.pid).catch(() => null)
-    if (existing?.browser === previous?.browser && alive(previous?.helper)) await disable(previous)
+    // A crashed helper may leave CSS and caption overrides in the live document.
+    if (existing && existing.browser === previous.browser && previous.helper) await disable(previous)
     const host = (existing?.browser === previous?.browser && existing)
       || await browserFor().catch(() => null)
       || await startHost()
     if (mode === 'link') {
-      if (previous) await writeJson(sessionFile, { ...previous, helper: null })
+      await writeJson(sessionFile, { ...host, id: randomUUID(), helper: null })
       console.log('Antigravity 联动已就绪。')
       return
     }

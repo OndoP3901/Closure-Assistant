@@ -8,7 +8,7 @@ const {parseProfile}=require('../../windows-profile.cjs')
 const {buildPayload}=require('./renderer-payload.cjs')
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const readJson=file=>fs.readFile(file,'utf8').then(JSON.parse).catch(()=>null)
-async function writeJson(file,value){await fs.writeFile(file+'.tmp',JSON.stringify(value,null,2));await fs.rename(file+'.tmp',file)}
+const {writeJson}=require('../../state-file.cjs')
 const equalPath=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase()
 const defaultRoot=()=>path.join(process.env.LOCALAPPDATA,'ClosureWorkBuddyTheme')
 async function findInstall(local=process.env.LOCALAPPDATA, override=process.env.CLOSURE_WORKBUDDY_EXE){
@@ -19,15 +19,26 @@ async function findInstall(local=process.env.LOCALAPPDATA, override=process.env.
     const directory=path.dirname(launcher)
     let executable=launcher
     if(!await isFile(path.join(directory,'resources/app.asar'))){
-      const [format,,,version]=(await fs.readFile(path.join(directory,'activation.record'),'utf8').catch(()=> '')).split(/\r?\n/)
-      if(format!=='WB-ACTIVATION-1'||!/^\d+\.\d+\.\d+$/.test(version||''))continue
-      executable=path.join(directory,'versions',version,'WorkBuddy-app.exe')
-      if(!await isFile(executable)||!await isFile(path.join(path.dirname(executable),'resources/app.asar')))continue
+      const [format,,status,version,prior]=(await fs.readFile(path.join(directory,'activation.record'),'utf8').catch(()=> '')).split(/\r?\n/)
+      if(format!=='WB-ACTIVATION-1')continue
+      const paths=[]
+      for(const item of status==='pending'?[version,prior]:[version]){
+        if(!/^\d+\.\d+\.\d+$/.test(item||''))continue
+        const runtime=path.join(directory,'versions',item)
+        const exe=path.join(runtime,'WorkBuddy-app.exe')
+        if(await isFile(exe)&&await isFile(path.join(runtime,'resources/app.asar')))paths.push(exe)
+      }
+      if(!paths.length)continue
+      executable=paths[0]
+      if(paths.length>1)return {...runtimePackage(launcher,executable),previousRuntime:paths[1]}
     }
-    const renderer=path.join(path.dirname(executable),'resources/app.asar/renderer/index.html')
-    return {launcher,executable,renderer}
+    return runtimePackage(launcher,executable)
   }
   throw Error('未找到 WorkBuddy；请先安装桌面版，或设置 CLOSURE_WORKBUDDY_EXE。')
+}
+function runtimePackage(launcher,executable){
+  const renderer=path.join(path.dirname(executable),'resources/app.asar/renderer/index.html')
+  return {launcher,executable,renderer}
 }
 async function getProcesses(pkg, query=powershellJson){
   const result=await query(`
@@ -107,12 +118,17 @@ async function waitBrowser(pkg,port){
     }catch(error){if(n===49)throw error;await delay(400)}
   }
 }
+function helperExited(pid){
+  if(!Number.isSafeInteger(pid)||pid<=0)return false
+  try{process.kill(pid,0);return false}catch(error){return error.code==='ESRCH'}
+}
 async function stopHelper(record){
   if(!record?.browser||!record.control)return
+  if(helperExited(record.helperPid))return
   await writeJson(record.control,{stop:record.browser})
   for(let n=0;n<30;n++){
     const state=await readJson(record.state)
-    if(state?.pid===record.helperPid&&!state.running)return
+    if((state?.pid===record.helperPid&&!state.running)||helperExited(record.helperPid))return
     await delay(150)
   }
   throw Error('主题助手尚未完成恢复，请稍候重试。')
@@ -128,8 +144,16 @@ async function run(options,services={}){
     await writeJson(sessionFile,{...previous,running:false})
     return {ok:true,message:'主题已撤销，窗口保留；关闭并重新打开普通 WorkBuddy 后，主题连接端口也会随之关闭。'}
   }
-  const pkg=await api.findInstall()
-  let processes=await api.getProcesses(pkg),target=selectTarget(processes)
+  const installed=await api.findInstall()
+  let pkg=installed
+  let processes=await api.getProcesses(pkg)
+  if(installed.previousRuntime){
+    const prior=runtimePackage(installed.launcher,installed.previousRuntime)
+    const older=await api.getProcesses(prior)
+    if(older.length&&processes.length)throw Error('检测到两个版本的 WorkBuddy 正在运行，请保留一个版本后重试。')
+    if(older.length){pkg=prior;processes=older}
+  }
+  let target=selectTarget(processes)
   if(options.mode==='inspect')return {ok:true,installed:pkg,target,theme:previous?.running===true}
   if(options.mode==='enable'){
     await buildPayload()
@@ -146,6 +170,7 @@ async function run(options,services={}){
     if(target?.userData&&!equalPath(target.userData,expected))throw Error('当前 WorkBuddy 使用独立配置目录。请在相同的 WORKBUDDY_CONFIG_DIR / WORKBUDDY_USER_DATA_DIR 启动环境中运行主题入口。')
     port=await api.choosePort()
     if(target){await api.closeTarget(pkg,target);target=null}
+    pkg=installed
     await api.startWorkBuddy(pkg,port)
     browser=await api.waitBrowser(pkg,port)
   }
@@ -167,7 +192,7 @@ async function run(options,services={}){
   for(let n=0;n<60;n++){
     const value=await readJson(state)
     if(value?.pid===helper.pid&&value.targets?.some(t=>t.installed&&t.menu))return {ok:true,message:'WorkBuddy 深色主题已启用。'}
-    if(value?.pid===helper.pid&&!value.running)throw Error('主题助手已退出，请查看 helper.log。')
+    if((value?.pid===helper.pid&&!value.running)||helper.exitCode!==null||helper.signalCode)throw Error('主题助手已退出，请查看 helper.log。')
     await delay(250)
   }
   throw Error('WorkBuddy 已打开，但没有确认主题已加载。请重试。')

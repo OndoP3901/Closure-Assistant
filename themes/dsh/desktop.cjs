@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
-const { connect, evaluate } = require('../workbuddy/lib/cdp.cjs')
+const { connect, connectBrowser, evaluate } = require('../workbuddy/lib/cdp.cjs')
 const { powershellJson } = require('../workbuddy/lib/windows.cjs')
 
 const root = path.join(process.env.LOCALAPPDATA, 'ClosureCompanion/bridges/dsh-cdp')
@@ -21,15 +21,7 @@ const live = pid => {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
-async function writeJson(file, value) {
-  const temporary = `${file}.${randomUUID()}.tmp`
-  try {
-    await fs.writeFile(temporary, JSON.stringify(value))
-    await fs.rename(temporary, file)
-  } finally {
-    await fs.rm(temporary, { force: true }).catch(() => {})
-  }
-}
+const { writeJson } = require('../state-file.cjs')
 
 async function start(command, args, visible) {
   const env = { ...process.env }
@@ -135,16 +127,35 @@ async function release(entry) {
   entry.client.close()
 }
 
+async function installBridge(client, source) {
+  try {
+    await client.send('Page.enable')
+    const script = await client.send('Page.addScriptToEvaluateOnNewDocument', { source, runImmediately: true })
+    if (!script?.identifier) throw new Error('DSH 页面脚本未注册。')
+    return script.identifier
+  } catch (error) {
+    client.close()
+    throw error
+  }
+}
+
 async function worker(id) {
   const session = await readJson(sessionFile)
   if (session?.id !== id || !await browserFor(session)) return
   const source = await rendererSource()
-  const anchor = await connect(session.browser, session.port)
+  const anchor = await connectBrowser(session.browser, session.port)
   let entry, lastRevision
   try {
     while (!anchor.closed) {
       const control = await readJson(sessionFile)
-      if (control?.id !== id) break
+      if (!control) {
+        if (await fs.stat(sessionFile).then(() => true, error => error.code !== 'ENOENT')) {
+          await delay(750)
+          continue
+        }
+        break
+      }
+      if (control.id !== id) break
       const request = await readJson(requestFile)
       const at = Date.now()
       const linked = request?.enabled === true && request.updatedAt <= at + 5000 && at - request.updatedAt < 18000
@@ -157,10 +168,8 @@ async function worker(id) {
         }
         if (target && !entry) {
           const client = await connect(target.webSocketDebuggerUrl, session.port)
-          entry = { id: target.id, client, since: at, reloaded: false }
-          await client.send('Page.enable')
-          const script = await client.send('Page.addScriptToEvaluateOnNewDocument', { source, runImmediately: true })
-          entry.script = script.identifier
+          const script = await installBridge(client, source)
+          entry = { id: target.id, client, since: at, reloaded: false, script }
         }
         if (entry) {
           const options = JSON.stringify({ theme: control.theme, linked })
@@ -210,8 +219,11 @@ async function main(mode) {
   throw new Error('DSH 页面未建立联动。请确认客户端已打开主界面后重试。')
 }
 
-const [mode, id] = process.argv.slice(2)
-;(mode === 'worker' ? worker(id) : main(mode)).catch(error => {
-  console.error(error.message)
-  process.exitCode = 1
-})
+if (require.main === module) {
+  const [mode, id] = process.argv.slice(2)
+  ;(mode === 'worker' ? worker(id) : main(mode)).catch(error => {
+    console.error(error.message)
+    process.exitCode = 1
+  })
+}
+module.exports = { installBridge }

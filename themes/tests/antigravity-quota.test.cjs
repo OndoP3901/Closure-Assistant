@@ -13,7 +13,10 @@ const groups = [
 async function readQuota(label, effort, pools = groups) {
   const text = { nodeType: 3, textContent: label }
   const span = effort && { childNodes: [text, { nodeType: 1, textContent: effort }] }
-  const service = { retrieveUserQuotaSummary: async () => ({ response: { groups: pools } }) }
+  const service = { retrieveUserQuotaSummary: async () => {
+    if (pools instanceof Error) throw pools
+    return { response: { groups: pools } }
+  } }
   const trigger = {
     textContent: effort ? label + ' ' + effort : label,
     querySelector: () => span,
@@ -51,4 +54,10 @@ test('an exact quota model name wins when two pool names differ by a thinking le
   assert.deepEqual(await readQuota('Model A', 'High', pools), {
     quota: [{ minutes: 10080, remaining: 50 }], accountStatus: 'ready',
   })
+})
+
+test('Antigravity distinguishes denied quota access from a temporary service failure', async () => {
+  const denied = Object.assign(new Error('[internal] PERMISSION_DENIED (code 403): private details'), { code: 13 })
+  assert.deepEqual(await readQuota('Model', null, denied), { quota: [], accountStatus: 'forbidden' })
+  assert.deepEqual(await readQuota('Model', null, new Error('timeout')), { quota: [], accountStatus: 'unavailable' })
 })

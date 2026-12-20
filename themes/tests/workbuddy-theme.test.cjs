@@ -90,3 +90,58 @@ test('WorkBuddy restore stops only the recorded helper and preserves the owning 
   assert.equal(stopped,1)
   assert.equal(JSON.parse(await fsp.readFile(path.join(root,'session.json'))).running,false)
 })
+
+test('a temporary browser handshake failure retries only the validated endpoint',async()=>{
+  const {connectBrowser}=require('../workbuddy/lib/cdp.cjs')
+  const browser='ws://127.0.0.1:19368/devtools/browser/a'
+  let attempts=0
+  const open=async(url,port)=>{
+    assert.equal(url,browser)
+    assert.equal(port,19368)
+    if(++attempts===1)throw Error('socket error')
+    return 'connected'
+  }
+  await assert.rejects(connectBrowser(browser.replace('/browser/','/page/'),19368,open))
+  assert.equal(await connectBrowser(browser,19368,open),'connected')
+  assert.equal(attempts,2)
+})
+
+test('a dead WorkBuddy helper cannot block the next theme launch',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'closure-wb-stale-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const child=require('node:child_process').spawn(process.execPath,['-e',''],{windowsHide:true})
+  await require('node:events').once(child,'exit')
+  const record={running:true,helperPid:child.pid,browser:'ws://127.0.0.1:19368/devtools/browser/a',
+    control:path.join(root,'control.json'),state:path.join(root,'helper.json')}
+  fs.writeFileSync(path.join(root,'session.json'),JSON.stringify(record))
+  assert.equal((await run({mode:'disable',root})).ok,true)
+  assert.equal(fs.existsSync(record.control),false)
+})
+
+test('pending WorkBuddy upgrade keeps theme and task connection on the running version',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'closure-wb-update-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const directory=path.join(root,'Programs','WorkBuddy')
+  const runtime=version=>path.join(directory,'versions',version,'WorkBuddy-app.exe')
+  for(const version of ['5.13.1','5.13.2']){
+    const exe=runtime(version)
+    fs.mkdirSync(path.join(path.dirname(exe),'resources'),{recursive:true})
+    fs.writeFileSync(exe,'')
+    fs.writeFileSync(path.join(path.dirname(exe),'resources','app.asar'),'')
+  }
+  fs.writeFileSync(path.join(directory,'WorkBuddy.exe'),'')
+  fs.writeFileSync(path.join(directory,'activation.record'),'WB-ACTIVATION-1\n10\npending\n5.13.2\n5.13.1\n')
+  const browser='ws://127.0.0.1:19368/devtools/browser/a'
+  const file=path.join(root,'session.json')
+  fs.writeFileSync(file,JSON.stringify({running:false,port:19368,browser,executable:runtime('5.13.1')}))
+  const api={
+    findInstall:()=>findInstall(root,''),
+    getProcesses:async pkg=>pkg.executable===runtime('5.13.1')?[{pid:42,hasWindow:true}]:[],
+    verifyOwner:async(port,pkg)=>assert.equal(pkg.executable,runtime('5.13.1')),
+    waitBrowser:async()=>browser,
+    choosePort:async()=>assert.fail('the running session should be reused'),
+  }
+  await run({mode:'link',root},api)
+  assert.equal(JSON.parse(fs.readFileSync(file)).executable,runtime('5.13.1'))
+  await assert.rejects(run({mode:'link',root},{...api,getProcesses:async()=>[{hasWindow:true}]}),/两个版本/)
+})

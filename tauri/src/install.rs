@@ -161,8 +161,11 @@ impl Product {
             }
             let launcher = path.ancestors().nth(3)?.join(self.launcher());
             (self.accepts(&launcher)
-                && workbuddy::runtime_executable(&launcher)
-                    .is_some_and(|runtime| windows::same_path(&runtime, &path)))
+                && workbuddy::runtimes(&launcher).is_some_and(|paths| {
+                    paths
+                        .iter()
+                        .any(|runtime| windows::same_path(runtime, &path))
+                }))
             .then_some(launcher)
         })
     }

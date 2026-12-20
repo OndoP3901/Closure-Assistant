@@ -53,6 +53,21 @@ struct Tracker {
 }
 
 impl Hub {
+    // Missing data during a poll is different from explicitly disabling a host.
+    // Keep the counter baseline but hide stale tasks and account details.
+    pub fn poll(&self, index: usize, host: Host) {
+        if !host.connected && host.instance.is_empty() {
+            let mut state = self.0.lock().unwrap();
+            let instance = std::mem::take(&mut state.hosts[index].instance);
+            state.hosts[index] = Host {
+                instance,
+                ..Host::default()
+            };
+        } else {
+            self.set(index, host);
+        }
+    }
+
     pub fn set(&self, index: usize, host: Host) {
         let mut state = self.0.lock().unwrap();
         let prior = &state.hosts[index];

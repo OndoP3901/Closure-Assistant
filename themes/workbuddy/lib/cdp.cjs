@@ -44,10 +44,21 @@ async function connect(url, port) {
   })
 }
 
+// Chromium may advertise its browser endpoint before the first handshake succeeds.
+async function connectBrowser(url, port, open=connect) {
+  validateEndpoint(url, port)
+  if (!new URL(url).pathname.startsWith('/devtools/browser/')) throw Error('Expected browser endpoint')
+  try { return await open(url, port) }
+  catch {
+    await new Promise(resolve=>setTimeout(resolve,300))
+    return open(url, port)
+  }
+}
+
 async function evaluate(client, expression) {
   const result=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:false})
   if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text)
   return result.result?.value
 }
 
-module.exports = { connect,evaluate,validateEndpoint }
+module.exports = { connect,connectBrowser,evaluate,validateEndpoint }

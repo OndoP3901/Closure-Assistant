@@ -42,6 +42,7 @@ function accountLines(account) {
     return values.length ? values.map(line => prefix + ' ' + line) : ['Codex：官方账户额度暂不可用']
   }
   if (account.host === 'antigravity') {
+    if (account.accountStatus === 'forbidden') return ['Antigravity：当前账号无权查询模型额度']
     if (account.accountStatus === 'disconnected') return ['Antigravity：等待额度连接']
     const values = modelQuotaLines({ quota: account.quota })
     return values.length ? values.map(line => prefix + ' ' + line) : ['Antigravity：模型额度暂不可用']

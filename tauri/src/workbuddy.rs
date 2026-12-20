@@ -21,9 +21,14 @@ const OBSERVER: &str = include_str!("../../shared/companion/workbuddy-renderer.j
 const TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn runtime_executable(launcher: &Path) -> Option<PathBuf> {
+    runtimes(launcher)?.into_iter().next()
+}
+
+// WorkBuddy stages updates before the existing window switches versions.
+pub fn runtimes(launcher: &Path) -> Option<Vec<PathBuf>> {
     let install = launcher.parent()?;
     if install.join("resources/app.asar").is_file() {
-        return Some(launcher.to_path_buf());
+        return Some(vec![launcher.to_path_buf()]);
     }
     let mut activation = String::new();
     File::open(install.join("activation.record"))
@@ -35,17 +40,25 @@ pub fn runtime_executable(launcher: &Path) -> Option<PathBuf> {
     if lines.next()? != "WB-ACTIVATION-1" {
         return None;
     }
-    let version = lines.nth(2)?;
-    if version.split('.').count() != 3
-        || !version
-            .split('.')
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return None;
-    }
-    let runtime = install.join("versions").join(version);
-    let executable = runtime.join("WorkBuddy-app.exe");
-    (executable.is_file() && runtime.join("resources/app.asar").is_file()).then_some(executable)
+    let pending = lines.nth(1)? == "pending";
+    let versions = lines.take(if pending { 2 } else { 1 });
+    Some(
+        versions
+            .filter_map(|version| {
+                if version.split('.').count() != 3
+                    || !version
+                        .split('.')
+                        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+                {
+                    return None;
+                }
+                let runtime = install.join("versions").join(version);
+                let executable = runtime.join("WorkBuddy-app.exe");
+                (executable.is_file() && runtime.join("resources/app.asar").is_file())
+                    .then_some(executable)
+            })
+            .collect(),
+    )
 }
 
 pub(crate) fn api(port: u16, path: &str) -> Option<Value> {
@@ -77,26 +90,31 @@ pub(crate) fn socket_url(value: &Value, port: u16, prefix: &str) -> Option<Url> 
         && url.query().is_none()
         && url.fragment().is_none()
         && !id.is_empty()
-        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
     .then_some(url)
 }
 
-fn recorded_port(local: &Path, launcher: &Path, runtime: &Path) -> Option<u16> {
+fn linked_runtime(local: &Path, launcher: &Path) -> Option<(u16, PathBuf)> {
     let file = local.join("ClosureWorkBuddyTheme/session.json");
     let record: Value = read_json(&file, 64 * 1024).ok()?;
     let path = Path::new(record["executable"].as_str()?);
     let port = u16::try_from(record["port"].as_u64()?).ok()?;
-    (port >= 1024
-        && (windows::same_path(path, runtime) || windows::same_path(path, launcher))
-        && windows::owns_listener(port, runtime))
-    .then_some(port)
+    if port < 1024 {
+        return None;
+    }
+    let runtime = runtimes(launcher)?.into_iter().find(|runtime| {
+        (windows::same_path(path, runtime) || windows::same_path(path, launcher))
+            && windows::owns_listener(port, runtime)
+    })?;
+    Some((port, runtime))
 }
 
-fn discover(local: &Path, launcher: &Path, executable: &Path) -> Option<(u16, Url)> {
+fn discover(port: u16, executable: &Path) -> Option<Url> {
     let renderer = executable
         .parent()?
         .join("resources/app.asar/renderer/index.html");
-    let port = recorded_port(local, launcher, executable)?;
     let list = api(port, "list")?;
     let target = list.as_array()?.iter().find_map(|target| {
         let page = Url::parse(target["url"].as_str()?).ok()?;
@@ -108,7 +126,7 @@ fn discover(local: &Path, launcher: &Path, executable: &Path) -> Option<(u16, Ur
         .then(|| socket_url(&target["webSocketDebuggerUrl"], port, "/devtools/page/"))
         .flatten()
     })?;
-    Some((port, target))
+    Some(target)
 }
 
 pub(crate) struct Debugger {
@@ -152,6 +170,9 @@ impl Debugger {
                     continue;
                 };
                 if message["id"] == self.id {
+                    if message.pointer("/result/exceptionDetails").is_some() {
+                        return None;
+                    }
                     return message.pointer("/result/result/value").cloned();
                 }
             }
@@ -171,9 +192,11 @@ pub struct WorkBuddy {
 impl WorkBuddy {
     pub fn stop(&mut self, executable: &Path) {
         if let Some(mut debugger) = self.debugger.take() {
-            if runtime_executable(executable)
-                .is_some_and(|runtime| windows::owns_listener(debugger.port, &runtime))
-            {
+            if runtimes(executable).is_some_and(|paths| {
+                paths
+                    .iter()
+                    .any(|runtime| windows::owns_listener(debugger.port, runtime))
+            }) {
                 debugger.evaluate("window.__closureCompanionBridge?.dispose()");
             }
         }
@@ -188,17 +211,17 @@ impl WorkBuddy {
     }
 
     fn read(&mut self, local: &Path, launcher: &Path) -> Option<Host> {
-        let runtime = runtime_executable(launcher)?;
-        let executable = runtime.as_path();
-        if self.debugger.is_none() {
-            let (port, url) = discover(local, launcher, executable)?;
-            self.debugger = Debugger::connect(port, &url, executable);
-            self.instance.clear();
+        let (port, runtime) = linked_runtime(local, launcher)?;
+        if self
+            .debugger
+            .as_ref()
+            .is_none_or(|client| client.port != port)
+        {
+            let url = discover(port, &runtime)?;
+            self.debugger = Debugger::connect(port, &url, &runtime);
         }
         let debugger = self.debugger.as_mut()?;
-        if !windows::owns_listener(debugger.port, executable)
-            || debugger.evaluate(OBSERVER)? != true
-        {
+        if debugger.evaluate(OBSERVER)? != true {
             return None;
         }
         let snapshot = debugger.evaluate("window.__closureCompanionBridge.snapshot()")?;
@@ -283,20 +306,28 @@ impl WorkBuddy {
                 }
             }
         }
+        // The event ring is bounded. Reconcile the latest native state even
+        // when an end event was evicted or a final output chunk arrived late.
         for row in rows {
-            if self.sessions.len() >= 250 {
-                break;
+            let Some(id) = row["id"].as_str() else {
+                continue;
+            };
+            if self.sessions.len() >= 250 && !self.sessions.contains_key(id) {
+                continue;
             }
-            if let Some(id) = row["id"].as_str() {
-                self.sessions.entry(id.into()).or_insert_with(|| {
-                    let mut state = Conversation::default();
-                    state.active = matches!(
-                        row["state"].as_str(),
-                        Some("planning" | "working" | "pending")
-                    );
-                    state.at = row["lastActivityAt"].as_u64().unwrap_or(0).min(timestamp);
-                    state
-                });
+            let state = self.sessions.entry(id.into()).or_default();
+            state.at = state
+                .at
+                .max(row["lastActivityAt"].as_u64().unwrap_or(0).min(timestamp));
+            if let Some(status) = row["state"].as_str() {
+                let active = matches!(status, "planning" | "working" | "pending");
+                if active != state.active {
+                    if active {
+                        state.begin(false);
+                    } else {
+                        state.end("completed", "", false);
+                    }
+                }
             }
         }
         self.sequence = sequence;
@@ -337,6 +368,61 @@ mod tests {
     use crate::launch::Agent;
 
     #[test]
+    fn pending_update_accepts_only_listed_installed_runtimes() {
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = dir.path().join("WorkBuddy.exe");
+        let record = dir.path().join("activation.record");
+        let install = |version: &str| {
+            let path = dir.path().join("versions").join(version);
+            std::fs::create_dir_all(path.join("resources")).unwrap();
+            std::fs::write(path.join("resources/app.asar"), []).unwrap();
+            let exe = path.join("WorkBuddy-app.exe");
+            std::fs::write(&exe, []).unwrap();
+            exe
+        };
+        let old = install("5.13.1");
+        let new = install("5.13.2");
+        std::fs::write(&record, "WB-ACTIVATION-1\n10\npending\n5.13.2\n5.13.1\n").unwrap();
+        assert_eq!(runtimes(&launcher).unwrap(), vec![new.clone(), old]);
+        for (status, prior) in [("active", "5.13.1"), ("pending", "../versions/5.13.1")] {
+            std::fs::write(
+                &record,
+                format!("WB-ACTIVATION-1\n10\n{status}\n5.13.2\n{prior}\n"),
+            )
+            .unwrap();
+            assert_eq!(runtimes(&launcher).unwrap(), vec![new.clone()]);
+        }
+    }
+
+    #[test]
+    fn native_state_repairs_event_gaps_without_fabricating_notifications() {
+        let mut buddy = WorkBuddy::default();
+        let mut poll = |sequence, status: &str, events: Value| {
+            let snapshot = json!({"instance":"renderer","sequence":sequence,
+                "sessions":[{"id":"chat","state":status,"lastActivityAt":sequence}],
+                "events":events});
+            buddy
+                .update(&snapshot, 5000)
+                .unwrap()
+                .conversations
+                .unwrap()
+                .remove(0)
+        };
+        assert_eq!(poll(1, "working", json!([]))["work"]["active"], true);
+        let idle = poll(
+            1500,
+            "idle",
+            json!([{"id":"chat","seq":1500,"at":1500,"kind":"mode","data":{"mode":"outputting"}}]),
+        );
+        assert_eq!(idle["work"]["active"], false);
+        assert_eq!(idle["turnEnd"]["seq"], 0);
+        let resumed = poll(3000, "planning", json!([]));
+        assert_eq!(resumed["work"]["active"], true);
+        assert_eq!(resumed["turnStartSeq"], 0);
+        assert_eq!(resumed["lastActivityAt"], 3000);
+    }
+
+    #[test]
     fn current_membership_removes_hidden_sessions_even_with_buffered_events() {
         let mut buddy = WorkBuddy::default();
         let base = json!({"instance":"fixture","sequence":0,"sessions":[{"id":"old","state":"working"}],"events":[]});
@@ -363,12 +449,12 @@ mod tests {
         let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
         let installs = Installs::new(&local);
         let launcher = installs.get(Product::WorkBuddy).unwrap();
-        let runtime = runtime_executable(&launcher).unwrap();
         let mut adapter = WorkBuddy::default();
 
         for theme_enabled in [true, false, true] {
             Agent::WorkBuddy.open(&installs, theme_enabled, 0).unwrap();
-            let (port, url) = discover(&local, &launcher, &runtime).unwrap();
+            let (port, runtime) = linked_runtime(&local, &launcher).unwrap();
+            let url = discover(port, &runtime).unwrap();
             let mut debugger = Debugger::connect(port, &url, &runtime).unwrap();
             assert_eq!(
                 debugger.evaluate("document.documentElement.getAttribute('data-closure-workbuddy-theme') === 'on'"),

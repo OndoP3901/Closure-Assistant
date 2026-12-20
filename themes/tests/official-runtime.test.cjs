@@ -135,7 +135,7 @@ public class ThemeLaunchTest {
 }
 
 test('state replacement retries Windows sharing errors and cleans up on failure',async t=>{
-  const {writeJson}=require('../codex/official-runtime.cjs')
+  const {writeJson}=require('../state-file.cjs')
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'closure-state-'))
   t.after(()=>fs.rm(root,{recursive:true,force:true}))
   const file=path.join(root,'state.json')

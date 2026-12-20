@@ -195,3 +195,28 @@ test('DSH retains the newest 32 eligible sessions and only replaces changed subs
   await settle()
   assert.deepEqual(opened.slice(33), ['chat-31'])
 })
+
+test('DSH discards a partial page registration and retries with a new connection', async () => {
+  const { installBridge } = require('../dsh/desktop.cjs')
+  let closed = 0
+  const broken = {
+    async send(method) {
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') throw Error('navigation')
+    },
+    close() { closed++ },
+  }
+  await assert.rejects(installBridge(broken, 'source'), /navigation/)
+  assert.equal(closed, 1)
+  const calls = []
+  const script = await installBridge({
+    async send(method, options) {
+      calls.push([method, options])
+      return { identifier: 'registered' }
+    },
+  }, 'source')
+  assert.equal(script, 'registered')
+  assert.deepEqual(calls, [
+    ['Page.enable', undefined],
+    ['Page.addScriptToEvaluateOnNewDocument', { source: 'source', runImmediately: true }],
+  ])
+})

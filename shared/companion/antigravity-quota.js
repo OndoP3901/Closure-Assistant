@@ -25,7 +25,17 @@
   }
   if (!service) return unavailable
 
-  const result = await service.retrieveUserQuotaSummary({})
+  let result
+  try {
+    result = await service.retrieveUserQuotaSummary({})
+  } catch (error) {
+    // Some versions wrap a 403 in a generic ConnectError (code 13).
+    // Only pass a status to the pet, never the service's account details.
+    if (error?.code === 7 || error?.code === 403 || /\b(?:PERMISSION_DENIED|403)\b/i.test(error?.message ?? '')) {
+      return { quota: [], accountStatus: 'forbidden' }
+    }
+    return unavailable
+  }
   const groups = result?.response?.groups ?? result?.groups
   if (!Array.isArray(groups)) return unavailable
   function findGroup(model, normalizeName = normalize) {

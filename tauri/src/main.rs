@@ -336,7 +336,7 @@ fn start_runtime(app: &AppHandle, local: &Path) {
         loop {
             let needed = codex_app.state::<Runtime>().get().codex_linked;
             if needed {
-                codex_app.state::<Hub>().set(0, codex.tick(&codex_local));
+                codex_app.state::<Hub>().poll(0, codex.tick(&codex_local));
             } else if enabled {
                 codex.stop();
                 codex_app.state::<Hub>().set(0, Host::default());
@@ -352,9 +352,13 @@ fn start_runtime(app: &AppHandle, local: &Path) {
         loop {
             let needed = dsh_app.state::<Runtime>().get().dsh_linked;
             if needed || enabled {
-                dsh_app
-                    .state::<Hub>()
-                    .set(1, linked::dsh(&dsh_local, needed));
+                let hub = dsh_app.state::<Hub>();
+                let host = linked::dsh(&dsh_local, needed);
+                if needed {
+                    hub.poll(1, host);
+                } else {
+                    hub.set(1, host);
+                }
             }
             enabled = needed;
             thread::sleep(Duration::from_secs(1));
@@ -380,7 +384,7 @@ fn start_runtime(app: &AppHandle, local: &Path) {
             if let Some(exe) = &previous {
                 work_app
                     .state::<Hub>()
-                    .set(2, worker.tick(&work_local, exe));
+                    .poll(2, worker.tick(&work_local, exe));
             }
             thread::sleep(Duration::from_secs(1));
         }
@@ -400,8 +404,12 @@ fn start_runtime(app: &AppHandle, local: &Path) {
                     next = std::time::Instant::now();
                 } else if std::time::Instant::now() >= next {
                     let account = antigravity::account(&antigravity_local, &quota_roaming);
-                    next = std::time::Instant::now()
-                        + Duration::from_secs(if account.is_some() { 15 } else { 5 });
+                    let interval = match account.as_ref() {
+                        Some(value) if value["accountStatus"] == "forbidden" => 120,
+                        Some(_) => 15,
+                        None => 5,
+                    };
+                    next = std::time::Instant::now() + Duration::from_secs(interval);
                     *antigravity_quota.lock().unwrap() = account.unwrap_or_default();
                 }
                 thread::sleep(Duration::from_secs(1));
@@ -417,7 +425,7 @@ fn start_runtime(app: &AppHandle, local: &Path) {
                 let hub = antigravity_app.state::<Hub>();
                 if enabled {
                     let account = antigravity_account.lock().unwrap().clone();
-                    hub.set(
+                    hub.poll(
                         linked::ANTIGRAVITY,
                         tasks.tick(&antigravity_local, &roaming, account),
                     );

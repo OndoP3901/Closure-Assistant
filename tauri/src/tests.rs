@@ -53,6 +53,32 @@ fn newest_conversation_wins_without_replaying_other_events() {
 }
 
 #[test]
+fn temporary_disconnect_preserves_each_hosts_event_cursor_but_disable_resets_it() {
+    let settings = Settings {
+        codex_linked: true,
+        dsh_linked: true,
+        workbuddy_linked: true,
+        antigravity_linked: true,
+        ..Default::default()
+    };
+    for index in 0..4 {
+        let hub = Hub::default();
+        hub.poll(index, host("renderer", "chat", 100, 5));
+        assert_eq!(hub.snapshot(settings)["turnStartSeq"], 0);
+        hub.poll(index, Host::default());
+        let gap = hub.snapshot(settings);
+        assert_eq!(gap["closureCompanion"]["accounts"], json!([]));
+        assert_eq!(gap["work"]["active"], false);
+        hub.poll(index, host("renderer", "chat", 101, 6));
+        assert_eq!(hub.snapshot(settings)["turnStartSeq"], 1);
+        assert_eq!(hub.snapshot(settings)["turnStartSeq"], 1);
+        hub.set(index, Host::default());
+        hub.poll(index, host("renderer", "chat", 102, 9));
+        assert_eq!(hub.snapshot(settings)["turnStartSeq"], 1);
+    }
+}
+
+#[test]
 fn tool_totals_ignore_legacy_notice_fields() {
     let settings = Settings {
         codex_linked: true,

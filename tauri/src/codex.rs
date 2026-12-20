@@ -271,7 +271,10 @@ impl Codex {
             .as_ref()
             .is_none_or(|(old, endpoint, _)| *old != port || endpoint != &browser)
         {
-            self.stop();
+            // A transient socket failure does not reset the renderer event cursor.
+            if self.connection.is_some() {
+                self.stop();
+            }
             let debugger = renderer(port, &browser, &executable)?;
             self.connection = Some((port, browser, debugger));
         }
@@ -328,8 +331,8 @@ impl Codex {
         }
         let thread = self.threads.entry(id.into()).or_default();
         let at = event["at"].as_u64().unwrap_or(timestamp).min(timestamp);
-        thread.state.at = thread.state.at.max(at);
         if kind == "thread" {
+            thread.state.at = thread.state.at.max(at);
             thread.hidden |= event["hidden"] == true;
             if thread.hidden {
                 thread.state.active = false;
@@ -358,6 +361,7 @@ impl Thread {
         let turn = event["turn"].as_str().filter(|turn| valid_id(turn));
         if kind == "start" {
             if let Some(turn) = turn.filter(|turn| *turn != self.turn) {
+                self.state.at = self.state.at.max(at);
                 self.turn = turn.into();
                 self.token_base = self.state.total;
                 self.completed_tools.clear();
@@ -406,8 +410,10 @@ impl Thread {
                 };
                 self.state.end(status, reason, true);
             }
-            _ => {}
+            _ => return,
         }
+        // A late event from a previous turn must not change the focused chat.
+        self.state.at = self.state.at.max(at);
     }
 
     fn tool(&mut self, event: &Value) {
@@ -525,6 +531,25 @@ fn parse_official_limits(result: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_events_do_not_steal_focus_or_extend_completed_turns() {
+        let mut codex = Codex::default();
+        for (kind, turn, at) in [
+            ("start", "new", 10),
+            ("end", "old", 20),
+            ("start", "new", 30),
+        ] {
+            codex.apply(&json!({"thread":"chat","kind":kind,"turn":turn}), at);
+        }
+        assert_eq!(codex.threads["chat"].state.at, 10);
+        assert!(codex.threads["chat"].state.active);
+        for (kind, at) in [("end", 40), ("end", 50), ("output", 60)] {
+            codex.apply(&json!({"thread":"chat","kind":kind,"turn":"new"}), at);
+        }
+        assert_eq!(codex.threads["chat"].state.at, 40);
+        assert!(!codex.threads["chat"].state.active);
+    }
 
     #[test]
     fn quiet_turn_keeps_its_terminal_feedback_and_then_expires() {

@@ -2,7 +2,7 @@ const fs=require('node:fs/promises')
 const path=require('node:path')
 const {parseArgs}=require('node:util')
 const {fileURLToPath}=require('node:url')
-const {connect,evaluate}=require('./cdp.cjs')
+const {connect,connectBrowser,evaluate}=require('./cdp.cjs')
 const {buildPayload}=require('./renderer-payload.cjs')
 const {values}=parseArgs({options:{port:{type:'string'},browser:{type:'string'},renderer:{type:'string'},state:{type:'string'},control:{type:'string'}}})
 const port=Number(values.port)
@@ -10,7 +10,8 @@ if(!Number.isInteger(port)||port<1024||port>65535||!values.renderer||!values.sta
 const sessions=new Map()
 const sameFile=url=>{try{return path.resolve(fileURLToPath(new URL(url))).toLowerCase()===path.resolve(values.renderer).toLowerCase()}catch{return false}}
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-async function writeState(value){const file=values.state+'.tmp';await fs.writeFile(file,JSON.stringify(value,null,2));await fs.rename(file,values.state)}
+const {writeJson}=require('../../state-file.cjs')
+const writeState=value=>writeJson(values.state,value)
 async function release(entry){
   if(!entry.client.closed){
     if(entry.scriptId)await entry.client.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:entry.scriptId}).catch(()=>{})
@@ -21,7 +22,7 @@ async function release(entry){
 let anchor
 async function main(){
   const payload=await buildPayload()
-  anchor=await connect(values.browser,port)
+  anchor=await connectBrowser(values.browser,port)
   while(!anchor.closed){
     const control=await fs.readFile(values.control,'utf8').then(JSON.parse).catch(()=>null)
     if(control?.stop===values.browser)break
@@ -46,7 +47,10 @@ async function main(){
         }catch(error){if(entry)await release(entry);sessions.delete(target.id);statuses.push({id:target.id,error:error.message})}
       }
       await writeState({running:true,pid:process.pid,port,targets:statuses})
-    }catch(error){await writeState({running:true,pid:process.pid,port,error:error.message})}
+    }catch(error){
+      await writeState({running:true,pid:process.pid,port,error:error.message})
+        .catch(writeError=>console.error(writeError.message))
+    }
     await delay(750)
   }
 }

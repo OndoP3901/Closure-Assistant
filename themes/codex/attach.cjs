@@ -17,7 +17,7 @@ async function release(entry) {
   }
   client.close()
 }
-const {writeJson}=require('./official-runtime.cjs')
+const {writeJson}=require('../state-file.cjs')
 const writeState=value=>writeJson(values.state,value)
 
 async function main() {

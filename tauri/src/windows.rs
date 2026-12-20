@@ -252,8 +252,8 @@ pub fn foreground_bounds(settings: Settings, installs: &Installs) -> Option<(i32
             || settings.workbuddy_linked
                 && installs
                     .get(Product::WorkBuddy)
-                    .and_then(|launcher| crate::workbuddy::runtime_executable(&launcher))
-                    .is_some_and(|runtime| same_path(&exe, &runtime));
+                    .and_then(|launcher| crate::workbuddy::runtimes(&launcher))
+                    .is_some_and(|paths| paths.iter().any(|runtime| same_path(&exe, runtime)));
         let allowed = allowed
             || settings.antigravity_linked && crate::antigravity::is_app(&exe, &installs.local);
         if !allowed {
