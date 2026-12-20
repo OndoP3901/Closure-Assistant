@@ -23,10 +23,8 @@ test('a renderer timeout preserves the mounted Codex theme and retries a lightwe
   let attempts = 0
   let polls = 0
   const modules = {
-    'node:fs/promises': {
-      async writeFile(_path, data) { state.push(JSON.parse(data)) },
-      async rename() {},
-    },
+    'node:fs/promises': {},
+    './official-runtime.cjs': { async writeJson(_path, data) { state.push(data) } },
     './cdp.cjs': {
       async connect(endpoint) {
         assert.ok(endpoint === browser || endpoint === page)
@@ -84,10 +82,8 @@ test('an updated theme is retried when the first evaluation times out', async ()
   let applied = 'old'
   let polls = 0
   const modules = {
-    'node:fs/promises': {
-      async writeFile(_path, data) { states.push(JSON.parse(data)) },
-      async rename() {},
-    },
+    'node:fs/promises': {},
+    './official-runtime.cjs': { async writeJson(_path, data) { states.push(data) } },
     './cdp.cjs': {
       async connect(endpoint) { return endpoint === browser ? anchor : client },
       async evaluate(_client, expression) {

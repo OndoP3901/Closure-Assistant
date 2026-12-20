@@ -17,11 +17,8 @@ async function release(entry) {
   }
   client.close()
 }
-async function writeState(value) {
-  const temporary=values.state+'.tmp'
-  await fs.writeFile(temporary,JSON.stringify(value,null,2))
-  await fs.rename(temporary,values.state)
-}
+const {writeJson}=require('./official-runtime.cjs')
+const writeState=value=>writeJson(values.state,value)
 
 async function main() {
   anchor=await connect(values.browser,port)

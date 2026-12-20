@@ -483,6 +483,15 @@ fn start_runtime(app: &AppHandle, local: &Path) {
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // The package helper must run before the watchdog and single-instance checks.
+    if args.first().is_some_and(|arg| arg == "--start-packaged") {
+        let payload = args.get(1).and_then(|arg| arg.to_str()).unwrap_or("");
+        std::process::exit(if launch::start_packaged(payload).is_ok() {
+            0
+        } else {
+            1
+        });
+    }
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
     let argument = |flag: &str| {
         args.windows(2)

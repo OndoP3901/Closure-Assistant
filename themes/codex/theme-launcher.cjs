@@ -3,7 +3,7 @@ const path = require('node:path')
 const net = require('node:net')
 const { spawn } = require('node:child_process')
 const { parseArgs } = require('node:util')
-const { findPackage,verifyOwner,powershellJson } = require('./official-runtime.cjs')
+const { writeJson,findPackage,verifyOwner,powershellJson } = require('./official-runtime.cjs')
 const { connect,evaluate } = require('./cdp.cjs')
 const { buildPayload } = require('./renderer-payload.cjs')
 const { parseProfile } = require('../windows-profile.cjs')
@@ -11,10 +11,6 @@ const project = __dirname
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms))
 const equalPath = (a,b) => typeof a === 'string' && typeof b === 'string' && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
 const readJson = file => fs.readFile(file,'utf8').then(text=>JSON.parse(text.replace(/^\uFEFF/,''))).catch(()=>null)
-async function writeJson(file,value) {
-  await fs.writeFile(file+'.tmp',JSON.stringify(value,null,2),'utf8')
-  await fs.rename(file+'.tmp',file)
-}
 function selectTarget(processes, remembered, projectRoot=project) {
   const experimental=path.join(projectRoot,'work').toLowerCase()+path.sep
   const ordinary=processes.filter(item=>item.profile && !item.headless && !path.resolve(item.profile).toLowerCase().startsWith(experimental))
@@ -44,13 +40,22 @@ async function getProcesses(pkg) {
 async function startPackaged(pkg,profile,codexHome,port) {
   const args=[...(port ? ['--remote-debugging-address=127.0.0.1',`--remote-debugging-port=${port}`] : []),
     ...(profile ? [`--user-data-dir="${profile}"`] : [])].join(' ')
+  return launchWithEnvironment(pkg,profile,codexHome,args)
+}
+async function launchWithEnvironment(pkg,profile,codexHome,args) {
   return powershellJson(`
     $env:ELECTRON_RUN_AS_NODE=$null
     $env:CODEX_ELECTRON_START_IN_BACKGROUND=$null
     $env:CODEX_ELECTRON_USER_DATA_PATH=$env:CLOSURE_THEME_PROFILE
     $env:CODEX_HOME=$env:CLOSURE_THEME_HOME
     if ($env:CLOSURE_THEME_FAMILY -and $env:CLOSURE_THEME_APP_ID) {
-      # Preserve MSIX identity and the original theme environment.
+      # The in-package app keeps its MSIX identity by default. Do not force
+      # external tools launched by Codex into the same AppId.
+      if ($env:CLOSURE_PACKAGE_HELPER) {
+        Invoke-CommandInDesktopPackage -PackageFamilyName $env:CLOSURE_THEME_FAMILY -AppId $env:CLOSURE_THEME_APP_ID -Command $env:CLOSURE_PACKAGE_HELPER -Args ('--start-packaged '+$env:CLOSURE_PACKAGE_DATA)
+        return $true
+      }
+      # Standalone Node usage without the desktop companion.
       $data = @{home=$env:CLOSURE_THEME_HOME;profile=$env:CLOSURE_THEME_PROFILE;exe=$env:CLOSURE_THEME_EXE;arguments=$env:CLOSURE_THEME_ARGS} | ConvertTo-Json -Compress
       $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($data))
       $inner = @'
@@ -65,7 +70,7 @@ if ($config.arguments) { $launch.ArgumentList=$config.arguments }
 Start-Process @launch -NoNewWindow
 '@
       $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner.Replace('PAYLOAD',$payload)))
-      Invoke-CommandInDesktopPackage -PreventBreakaway -PackageFamilyName $env:CLOSURE_THEME_FAMILY -AppId $env:CLOSURE_THEME_APP_ID -Command (Join-Path $PSHOME 'powershell.exe') -Args ('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+$encoded)
+      Invoke-CommandInDesktopPackage -PackageFamilyName $env:CLOSURE_THEME_FAMILY -AppId $env:CLOSURE_THEME_APP_ID -Command (Join-Path $PSHOME 'powershell.exe') -Args ('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+$encoded)
     } else {
       $launch = @{ FilePath = $env:CLOSURE_THEME_EXE; WorkingDirectory = (Split-Path -LiteralPath $env:CLOSURE_THEME_EXE) }
       if ($env:CLOSURE_THEME_ARGS) { $launch.ArgumentList = $env:CLOSURE_THEME_ARGS }
@@ -73,6 +78,7 @@ Start-Process @launch -NoNewWindow
     }
     $true
   `,{CLOSURE_THEME_PROFILE:profile || '',CLOSURE_THEME_HOME:codexHome,CLOSURE_THEME_FAMILY:pkg.family,
+    CLOSURE_PACKAGE_DATA:Buffer.from(JSON.stringify({exe:pkg.executable,home:codexHome,profile:profile||'',args})).toString('hex'),
     CLOSURE_THEME_APP_ID:pkg.appId,CLOSURE_THEME_EXE:pkg.executable,CLOSURE_THEME_ARGS:args},'启动原配置的 Codex')
 }
 async function closeTarget(pkg,target) {
@@ -235,6 +241,25 @@ async function restoreStartup({api,pkg,profile,codexHome,port}) {
     await api.startPackaged(pkg,profile,codexHome,null)
   } catch(error) {console.error('恢复普通 Codex 启动失败：'+error.message)}
 }
+// Keep the Store entry. Only archive the redundant Electron shortcut.
+async function archiveDuplicate(pkg,root) {
+  if(pkg.family!=='OpenAI.Codex_2p2nqsd0c76g0' || pkg.appId!=='App' ||
+     path.win32.basename(pkg.executable).toLowerCase()!=='chatgpt.exe')return false
+  return powershellJson(`
+    $programs=[Environment]::GetFolderPath('Programs')
+    $file=Join-Path $programs 'ChatGPT.lnk'
+    if(!(Test-Path -LiteralPath $file -PathType Leaf)) {return $false}
+    $item=(New-Object -ComObject Shell.Application).NameSpace($programs).ParseName('ChatGPT.lnk')
+    if($item.ExtendedProperty('System.AppUserModel.ID') -ne 'com.openai.codex') {return $false}
+    $link=(New-Object -ComObject WScript.Shell).CreateShortcut($file)
+    if($link.Arguments -or $link.TargetPath -ne $env:CLOSURE_THEME_EXE) {return $false}
+    $backup=$env:CLOSURE_LINK_BACKUP
+    [void][IO.Directory]::CreateDirectory($backup)
+    $dest=Join-Path $backup 'ChatGPT.lnk'
+    Move-Item -LiteralPath $file -Destination $dest -Force
+    return $true
+  `,{CLOSURE_THEME_EXE:pkg.executable,CLOSURE_LINK_BACKUP:path.join(root,'shortcut-backup')})
+}
 async function run(options,services={}) {
   const api={findPackage,getProcesses,startPackaged,openStoreCodex,closeTarget,choosePort,version,waitBrowser,verifyOwner,buildPayload,stopInjector,
     stopProjectInjectors,...services}
@@ -335,6 +360,10 @@ async function main() {
       await lock.writeFile(String(process.pid))
     }
     const result=await run(values)
+    if(values['from-menu'] && ['enable','link'].includes(values.mode) && result.ok) {
+      try { await archiveDuplicate(await findPackage(),root) }
+      catch(error) { console.warn('跳过重复快捷方式整理：'+error.message) }
+    }
     if(values.result)await writeJson(values.result,result)
     console.log(JSON.stringify(result,null,2))
   } catch(error) {
@@ -347,4 +376,4 @@ async function main() {
   }
 }
 if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1})
-module.exports={parseProfile,selectTarget,run,getProcesses,prepareConnection,startPackaged,checkProfile,virtualizedRoot}
+module.exports={archiveDuplicate,parseProfile,selectTarget,run,getProcesses,prepareConnection,startPackaged,launchWithEnvironment,checkProfile,virtualizedRoot}

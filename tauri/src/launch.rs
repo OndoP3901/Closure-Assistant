@@ -159,6 +159,10 @@ impl Agent {
                 let temp = tempfile::tempdir()
                     .map_err(|error| format!("无法创建主题结果目录（{error}）"))?;
                 command
+                    .env(
+                        "CLOSURE_PACKAGE_HELPER",
+                        std::env::current_exe().map_err(|e| e.to_string())?,
+                    )
                     .args(["--mode", mode, "--from-menu", "--result"])
                     .arg(temp.path().join("result.json"));
                 codex_result = Some(temp);
@@ -213,6 +217,36 @@ impl Agent {
             })
             .unwrap_or_else(|| format!("{name} 主题操作失败。")))
     }
+}
+
+pub fn start_packaged(payload: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::windows::process::CommandExt;
+    #[derive(Deserialize)]
+    struct Launch {
+        exe: std::path::PathBuf,
+        home: String,
+        profile: String,
+        args: String,
+    }
+    if !payload.is_ascii() || payload.len() % 2 != 0 {
+        return Err("Invalid launch data".into());
+    }
+    let bytes = (0..payload.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&payload[i..i + 2], 16))
+        .collect::<Result<Vec<_>, _>>()?;
+    let data: Launch = serde_json::from_slice(&bytes)?;
+    let mut cmd = windows::command(&data.exe);
+    cmd.current_dir(data.exe.parent().ok_or("Missing application directory")?)
+        .env_remove("ELECTRON_RUN_AS_NODE")
+        .env_remove("CODEX_ELECTRON_START_IN_BACKGROUND")
+        .env_remove("CODEX_ELECTRON_USER_DATA_PATH")
+        .env("CODEX_HOME", data.home);
+    if !data.profile.is_empty() {
+        cmd.env("CODEX_ELECTRON_USER_DATA_PATH", data.profile);
+    }
+    cmd.raw_arg(data.args).spawn()?;
+    Ok(())
 }
 
 fn install_theme_files(directory: &Path) -> std::io::Result<()> {
