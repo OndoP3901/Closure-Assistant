@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Closure Companion",
+  "productName": "Closure Assistant",
   "identifier": "org.closurecodex.companion.prototype",
   "version": "1.2.0",
   "build": {

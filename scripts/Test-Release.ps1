@@ -41,7 +41,8 @@ if ($LASTEXITCODE -ne 0 -or $tags -cnotcontains $Tag) {
     throw "Local Git tag $Tag must exist and point at HEAD."
 }
 
-$name = "Closure-Codex-$Tag-win-x64.zip"
+$name = "Closure-Assistant-$Tag-win-x64.zip"
+if ([version]$version -le [version]"1.2.0") { $name = "Closure-Codex-$Tag-win-x64.zip" }
 if (!$ZipPath) { $ZipPath = Join-Path $tauri "dist\$name" }
 $file = Get-Item -LiteralPath $ZipPath
 if ($file.PSIsContainer -or $file.Name -cne $name) { throw "Expected full ZIP named $name." }
@@ -62,7 +63,7 @@ try {
 }
 finally { $archive.Dispose() }
 
-"Closure Codex $Tag"
+"Closure Assistant $Tag"
 ''
 '- ZIP: `{0}`' -f $name
 '- SHA-256: `{0}`' -f $hash

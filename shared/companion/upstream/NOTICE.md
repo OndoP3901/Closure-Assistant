@@ -8,7 +8,7 @@
 - `assets/audio/*.ogg` —— 由游戏内 `autochess_b_ui_*` 音效转码而来，版权归上海鹰角网络所有
 - `assets/audio/voice/{zh,ja,en,ko}/*.ogg` —— 可露希尔的干员语音及卫戍协议终端语音，版权归游戏权利人所有。[Arknights Terra Wiki 配音记录](https://arknights.wiki.gg/wiki/Closure/Dialogue)
 
-「可露希尔的 Codex」出于非商业同人创作目的使用上述游戏内素材。
+「Closure Assistant · 可露希尔」出于非商业同人创作目的使用上述游戏内素材。
 
 ## Spine 运行时
 

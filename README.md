@@ -1,6 +1,6 @@
-# 可露希尔的 Codex
+# Closure Assistant · 可露希尔
 
-可露希尔是一个 Windows 桌宠。你可以拖动她、点击互动，也可以让她跟随 Codex、WorkBuddy、DeepSeek Harness（DSH）和 Antigravity 的任务。右键菜单可启动客户端和加载深色主题，按下鼠标滚轮可查看已连接的官方账户额度及当前对话的 Token 用量。
+可露希尔是一款面向 AI 编程助手的 Windows 桌宠。你可以拖动她、点击互动，也可以让她跟随 Codex、WorkBuddy、DeepSeek Harness（DSH）和 Antigravity 的任务。右键菜单可启动客户端和加载深色主题，按下鼠标滚轮可查看已连接的官方账户额度及当前对话的 Token 用量。
 
 [快速上手](#快速上手) · [连接你的工具](#连接你的工具) · [深色主题](#深色主题) · [排查启动问题](#排查启动问题) · [开发指南](#开发指南) · [更新日志](CHANGELOG.md)
 
@@ -8,7 +8,7 @@
 
 桌宠支持 Windows 10 和 11 的 64 位系统，需要 Microsoft Edge WebView2 Runtime。Windows 11 通常已自带，缺少时可从微软安装。[WebView2 下载](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)
 
-1. [下载 v1.2.0 Windows x64 完整 ZIP](https://github.com/OndoP3901/Closure-Codex/releases/download/v1.2.0/Closure-Codex-v1.2.0-win-x64.zip) 并解压。可在[发行说明](https://github.com/OndoP3901/Closure-Codex/releases/tag/v1.2.0)核对 SHA-256，也可以[从源码构建](#构建与测试桌宠)。
+1. [下载 v1.2.0 Windows x64 完整 ZIP](https://github.com/OndoP3901/Closure-Assistant/releases/download/v1.2.0/Closure-Codex-v1.2.0-win-x64.zip) 并解压。可在[发行说明](https://github.com/OndoP3901/Closure-Assistant/releases/tag/v1.2.0)核对 SHA-256，也可以[从源码构建](#构建与测试桌宠)。
 2. 双击解压目录或 Release 构建目录中的 `closure-companion-tauri.exe` 启动桌宠。默认的本地构建路径是 `tauri/target/release/closure-companion-tauri.exe`。
 3. **左键点击**触发互动，**按住左键拖动**可以换位置，**右键**打开设置或退出。**按一下鼠标滚轮**可查看已连接账户的额度或余额，以及当前对话已上报的本轮和累计 Token 用量。
 
@@ -95,7 +95,8 @@ cargo build --locked --release
 ### GitHub Release 发布规范
 
 - Git 标签使用 `v主版本号.次版本号.修订号`，例如 `v1.2.0`。
-- Release 标题统一为 `Closure Codex <Git 标签>`。例如，标签为 `v1.2.0` 时，标题必须为 `Closure Codex v1.2.0`。
+- Release 标题统一为 `Closure Assistant <Git 标签>`。例如，标签为 `v1.2.0` 时，标题必须为 `Closure Assistant v1.2.0`。
+- 新版本的完整包命名为 `Closure-Assistant-<Git 标签>-win-x64.zip`。v1.2.0 及更早版本保留原文件名，已有下载链接仍可使用。
 - 附件只上传完整 ZIP，并在发布说明中写入该 ZIP 的 SHA-256。
 - 发布前核对标题中的大小写和空格，确认版本号与 Git 标签、ZIP 文件名一致。
 

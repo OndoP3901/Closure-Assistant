@@ -50,7 +50,7 @@
 - DSH 会话超过 32 个时，桌宠优先跟随正在运行和最近更新的会话。列表顺序变化时会保留已有订阅，避免反复断开重连。
 - DSH 的中键气泡优先显示整段对话的 Token 用量，历史记录和实时事件中重叠的用量只计一次。只有联动期间的数据时，气泡标为「本次联动已统计」。
 
-Windows x64 发行包中的 EXE 已移除编译时写入的本机工程路径。[修复源码](https://github.com/OndoP3901/Closure-Codex/commit/3e32111f19a1d74d9af5b7062ca8ab8cc85698f0)
+Windows x64 发行包中的 EXE 已移除编译时写入的本机工程路径。[修复源码](https://github.com/OndoP3901/Closure-Assistant/commit/3e32111f19a1d74d9af5b7062ca8ab8cc85698f0)
 
 ### 应用联动与主题
 
@@ -92,7 +92,7 @@ Windows x64 发行包中的 EXE 已移除编译时写入的本机工程路径。
 
 ## 历史版本
 
-以下条目沿用各版本发布时的功能与入口。[v0.8.0 使用说明](https://github.com/OndoP3901/Closure-Codex/blob/v0.8.0/docs/USAGE.md)
+以下条目沿用各版本发布时的功能与入口。[v0.8.0 使用说明](https://github.com/OndoP3901/Closure-Assistant/blob/v0.8.0/docs/USAGE.md)
 
 ## v0.9.0 · 2026-11-27
 
