@@ -1,0 +1,78 @@
+#closure-agents .empty { text-align: center; padding: 38px 0; color: var(--quiet) }
+#closure-agents article {
+  display: grid;
+  grid-template-columns: 28% 1fr 21%;
+  gap: 13px;
+  min-height: 99px;
+  padding: 15px 0;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+#closure-agents article + article { border-top: 1px solid var(--line) }
+#closure-agents .identity {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 5px 10px;
+  font-size: 15px;
+}
+#closure-agents .logo { grid-row: 1/3 }
+#closure-agents .account, #closure-agents .tokens, #closure-agents .amount, #closure-agents .period {
+  display: grid;
+  color: var(--quiet);
+  font-size: 12px;
+  gap: 4px;
+}
+#closure-agents .account { gap: 10px }
+#closure-agents .window, #closure-agents .credit { display: flex; align-items: center; gap: 11px }
+#closure-agents .ring {
+  display: grid;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  padding: 5px;
+  background: conic-gradient(var(--accent) var(--remaining), var(--line) 0);
+}
+#closure-agents .ring b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  color: #fff;
+  font: bold 12px/1 Consolas, monospace;
+}
+#closure-agents .period b, #closure-agents .credit strong { color: #f5f5ff; font-size: 13px }
+#closure-agents .amount strong { color: #f5f5ff; font-size: 21px }
+#closure-agents .tokens { text-align: right; gap: 2px }
+#closure-agents .tokens b { font: bold 15px/1.2 Consolas, monospace; color: #f5f5ff }
+#closure-agents .tokens b + span { margin-top: 5px }
+#closure-agents .missing { font-size: 14px }
+#closure-agents .count::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 6px 2px 0;
+  background: var(--quiet);
+  border-radius: 50%;
+}
+#closure-agents .online::before { background: #52e0bc; box-shadow: 0 0 0 3px #52e0bc26 }
+#closure-agents .keys { display: flex; gap: 3px; margin-left: auto }
+#closure-agents kbd {
+  font: 12px Consolas, monospace;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+#closure-agents footer button { margin-right: -9px }
+@media (max-width: 570px) {
+  #closure-agents article { grid-template-columns: 1fr 30%; gap: 10px }
+  #closure-agents .identity { grid-column: 1/-1; grid-template-columns: auto 1fr auto }
+  #closure-agents .logo { grid-row: auto }
+}
+@media (max-width: 392px) {
+  #closure-agents .keys { display: none }
+  #closure-agents footer { justify-content: space-between }
+}

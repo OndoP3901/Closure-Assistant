@@ -14,6 +14,8 @@ fn yes() -> bool {
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(default = "yes")]
+    pub auto_update: bool,
     pub theme_enabled: bool,
     pub codex_linked: bool,
     pub dsh_linked: bool,
@@ -27,6 +29,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            auto_update: true,
             theme_enabled: true,
             codex_linked: false,
             dsh_linked: false,
@@ -115,6 +118,7 @@ impl Runtime {
         let old = profile.settings;
         let mut next = old;
         match key {
+            "autoUpdate" => next.auto_update = enabled,
             "themeEnabled" => next.theme_enabled = enabled,
             "codexLinked" => next.codex_linked = enabled,
             "dshLinked" => next.dsh_linked = enabled,

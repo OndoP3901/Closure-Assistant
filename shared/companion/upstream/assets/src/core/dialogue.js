@@ -70,14 +70,14 @@ export const VOICE_SCENES = Object.freeze({
 })
 
 export const DEFAULT_VOICE_QUEUES = Object.freeze({
-  start: Object.freeze(['a18', 'a19', 'a21', 'a23', 'a24']),
+  start: Object.freeze(['a18', 'a19', 'a21', 'a23', 'a24', 'b01', 'b02', 'b03']),
   working: Object.freeze([
     'a02', 'a03', 'a04', 'a07', 'a08', 'a09', 'a11', 'a12',
     'a20', 'a22', 'a25', 'a28', 'a33', 'a34', 'a36', 'a42',
     'a06', 'a13', 'a14', 'b08',
   ]),
   completion: Object.freeze([
-    'a01', 'a05', 'a17', 'a29', 'a30', 'a44', 'b01', 'b02', 'b03',
+    'a01', 'a05', 'a17', 'a29', 'a30', 'a44',
     'b04', 'b05', 'b07', 'b09', 'b18',
   ]),
   startup: Object.freeze(['a37']),

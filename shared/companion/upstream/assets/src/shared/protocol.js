@@ -94,7 +94,7 @@ export function normalizeSettings(raw, base) {
         : out.voiceQueues[scene]]
     }))
   }
-  // Older saved reminder intervals migrate to manual middle-button lookup.
+  // Older reminder intervals migrate to manual lookup.
   out.quotaReminderMinutes = 0
   return out
 }

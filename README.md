@@ -1,22 +1,39 @@
+<img src="tauri/icons/icon.png" alt="可露希尔" width="96" align="right">
+
 # Closure Assistant · 可露希尔
 
-可露希尔是一款面向 AI 编程助手的 Windows 桌宠。你可以拖动她、点击互动，也可以让她跟随 Codex、WorkBuddy、DeepSeek Harness（DSH）和 Antigravity 的任务。右键菜单可启动客户端和加载深色主题，按下鼠标滚轮可查看已连接的官方账户额度及当前对话的 Token 用量。
+**v1.3.0 · Windows x64**　[下载最新正式版](https://github.com/OndoP3901/Closure-Assistant/releases/latest) · [更新日志](CHANGELOG.md)
 
-[快速上手](#快速上手) · [连接你的工具](#连接你的工具) · [深色主题](#深色主题) · [排查启动问题](#排查启动问题) · [开发指南](#开发指南) · [更新日志](CHANGELOG.md)
+可露希尔是一款 Windows 桌宠。她能跟随 Codex、WorkBuddy、DeepSeek Harness（DSH）和 Antigravity 的任务，在需要回答或任务结束时提醒你。鼠标中键点击角色，就能同时查看四款客户端的任务状态、剩余额度和 Token 用量。
+
+[快速上手](#快速上手) · [全局快捷键](#全局快捷键) · [连接你的工具](#连接你的工具) · [Agent 监控](#agent-监控) · [检查更新](#检查更新) · [深色主题](#深色主题) · [排查启动问题](#排查启动问题) · [开发指南](#开发指南)
 
 ## 快速上手
 
-桌宠支持 Windows 10 和 11 的 64 位系统，需要 Microsoft Edge WebView2 Runtime。Windows 11 通常已自带，缺少时可从微软安装。[WebView2 下载](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)
+支持 64 位 Windows 10 和 Windows 11。启动桌宠需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)。如需联动客户端，请再安装 [Node.js 22 或更新版本](https://nodejs.org/zh-cn/download)。
 
-1. [下载 v1.2.0 Windows x64 完整 ZIP](https://github.com/OndoP3901/Closure-Assistant/releases/download/v1.2.0/Closure-Codex-v1.2.0-win-x64.zip) 并解压。可在[发行说明](https://github.com/OndoP3901/Closure-Assistant/releases/tag/v1.2.0)核对 SHA-256，也可以[从源码构建](#构建与测试桌宠)。
-2. 双击解压目录或 Release 构建目录中的 `closure-companion-tauri.exe` 启动桌宠。默认的本地构建路径是 `tauri/target/release/closure-companion-tauri.exe`。
-3. **左键点击**触发互动，**按住左键拖动**可以换位置，**右键**打开设置或退出。**按一下鼠标滚轮**可查看已连接账户的额度或余额，以及当前对话已上报的本轮和累计 Token 用量。
+1. 打开[正式版下载页](https://github.com/OndoP3901/Closure-Assistant/releases/latest)，核对版本号并下载 Windows x64 完整 ZIP。v1.3.0 的文件名为 `Closure-Assistant-v1.3.0-win-x64.zip`。下载页仍显示旧版时，可[从源码构建](#构建与测试桌宠)。
+2. 按发行说明核对 SHA-256，将 ZIP 解压到长期使用且可写的目录。保留同目录的 `THIRD-PARTY-NOTICES.md`，双击 `closure-companion-tauri.exe` 启动。
+3. **左键单击**角色互动，**按住左键拖动**调整位置，**中键单击**开关「Agent 监控」，**右键单击**打开「桌宠设置」。
 
-从旧版升级时，先在桌宠右键菜单选择「退出桌宠」，再用新 EXE 替换原文件。沿用原路径可以继续使用已有的开机自启设置。打开新版桌宠，勾选「启用主题」并点击 Codex 旁的「启动」，即可加载更新后的样式。
+从 v1.2.0 或更早版本升级时，请先右键选择「退出桌宠」，再把新版 ZIP 中的两个文件解压到原目录并替换旧文件。保持 EXE 路径不变即可沿用开机自启设置。
 
-右键菜单可以调整角色大小、透明度、帧率、气泡和音量，也可以选择配音语言、试听台词和自定义语音队列。取消「在桌面和其他软件中显示」，可让桌宠只跟随前台的联动应用。开机自启默认关闭。开启前请把程序放到长期使用的目录，因为 Windows 会记住它的完整路径。
+在「桌宠设置」中可调整角色大小、透明度、帧率、气泡和音量，选择配音语言、试听台词或自定义语音队列。取消勾选「在桌面和其他软件中显示」后，桌宠只跟随前台的联动应用。开机自启默认关闭。
 
-找不到角色时，在 Windows 系统托盘右键点击桌宠图标，选择「显示桌宠」，角色会出现在鼠标所在的屏幕。再次双击 EXE 也能唤回桌宠。托盘的另一项「退出」会关闭程序。
+找不到桌宠时，右键点击系统托盘里的可露希尔图标，选择「显示桌宠」，她会出现在鼠标所在的屏幕。再次双击 EXE 也能唤回桌宠。
+
+## 全局快捷键
+
+| 默认组合 | 功能 |
+| --- | --- |
+| `Ctrl + Alt + Shift + A` | 隐藏桌宠，再按一次原位显示。隐藏期间继续跟随任务。 |
+| `Ctrl + Alt + Shift + S` | 暂停配音和音效，再按一次解除静音，保留各自开关和音量。 |
+| `Ctrl + Alt + Shift + Z` | 打开或收起「Agent 监控」。桌宠隐藏或关闭气泡时也能使用。 |
+| `Ctrl + Alt + Shift + X` | 打开或关闭设置面板。 |
+
+右键桌宠，展开「快捷键设置」，点击要修改的组合并按下新组合，最后点击「保存快捷键」。按 Esc 可取消录入。「清除」可单独解除绑定，也可以关闭全部快捷键或恢复默认。右键菜单提供「Agent 监控」和静音按钮。桌宠隐藏后可从系统托盘选择「显示桌宠」。
+
+可用 Ctrl、Alt 或 Win 搭配字母、数字或 F1 至 F24（F12 除外），也可添加 Shift。设置保存在 `%LOCALAPPDATA%\ClosureCompanionTauri\shortcuts.json`。若组合重复、Windows 拒绝注册或保存失败，原快捷键仍有效。启动时被占用的组合会在「快捷键设置」中提示，其余组合仍可使用。
 
 ## 连接你的工具
 
@@ -26,24 +43,40 @@
 
 四款客户端的任务联动和主题加载均通过本机 Chrome DevTools Protocol（CDP）接入。关闭「启用主题」后，仍可从同一入口启动联动和查询额度。取消某款客户端的联动开关可暂停读取该客户端的任务与账户数据。
 
-| 客户端 | 已适配的 Windows 桌面版 | 中键气泡中的账户数据 |
-| --- | --- | --- |
-| Codex | Microsoft Store 版，已验证 26.1209.2770.0 | 官方账户额度和 ChatGPT 积分 |
-| WorkBuddy | 5.11.3 正式版、5.12.1 灰度版 | 官方账号积分，支持零积分、不限量和未登录状态 |
-| DSH | `0.2.2-rc.5` | 官方钱包的充值和赠送余额 |
-| Antigravity | 独立的 Google Antigravity App `2.36.0` | 当前模型所属额度池的剩余百分比，按实际周期展示，例如 5 小时或 7 天 |
-
-多个客户端已连接时，中键气泡会同时显示各账户的数据，以及桌宠当前跟随的对话所上报的本轮和累计 Token 用量。桌宠会跟随最近有活动的对话，整轮任务失败时仍会给出反馈。
-
-新版 Codex 停用原有额度查询接口时，桌宠会调用同一安装包自带的 Codex 命令行工具，在后台读取官方额度。无需单独安装 CLI。正常情况下约每分钟刷新一次，切换账户后重新查询。额度周期和积分以官方账户实际返回的数据为准。
-
-DSH 气泡优先显示客户端记录的整段对话用量。客户端仅提供新增用量时，气泡会标为「本次联动已统计」。中途接入正在进行的轮次时，完整的本轮计数从下一轮开始显示。
-
 ### 自定义安装路径
 
 - **Codex** 通过 Windows 包注册信息获取 Microsoft Store 版的实际安装目录。
 - **WorkBuddy 和 DSH** 会通过 Windows 安装记录和正在运行的客户端查找程序。如果「启动」时出现文件选择框，选择安装目录里的 `WorkBuddy.exe` 或 `DeepSeek Harness.exe`，桌宠会记住该位置。
 - **Antigravity** 默认使用 `%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe`。装在其他目录时，将用户环境变量 `CLOSURE_ANTIGRAVITY_EXE` 设为实际 EXE 的完整路径，再重启桌宠。
+
+## Agent 监控
+
+中键点击桌宠、按 `Ctrl + Alt + Shift + Z`，或在「桌宠设置」中点击「Agent 监控」。关闭气泡后仍可打开面板。再次按中键、使用同一快捷键或点击「收起面板」即可关闭。
+
+每个客户端占一行，列表可滚动。面板优先展示该客户端最近活跃的执行中对话。没有执行中的任务时，显示最近一段对话。任务状态和 Token 用量始终对应同一段对话。
+
+| 客户端 | 已适配的 Windows 桌面版 | 账户数据 |
+| --- | --- | --- |
+| Codex | Microsoft Store 版 `26.1209.2770.0` | 各额度周期的剩余百分比、重置时间和 ChatGPT 积分 |
+| WorkBuddy | `5.11.3` 正式版、`5.12.1` 灰度版 | 官方账号积分，支持零积分、不限量和未登录状态 |
+| DSH | `0.2.2-rc.5` | 官方钱包的充值和赠送余额 |
+| Antigravity | 独立的 Google Antigravity App `2.42.0` | 当前选中模型的剩余百分比和重置时间 |
+
+- **任务状态**随客户端更新，例如「思考中」「输出中」「等待回答」「已完成」和「任务失败」。未开启联动与暂时断线会分别显示。
+- **剩余额度**用圆环显示，降至 10% 及以下时以红色提醒。右上角可切换电脑本地时间和倒计时。客户端没有返回时间时显示「重置时间未上报」。
+- **Token 用量**按本轮和整段对话显示。DSH 仅提供联动期间的数据时，累计值标为「联动累计」。已连接的客户端未提供用量时显示「未上报」。
+
+Codex 原有额度接口不可用时，桌宠会调用同一安装包自带的命令行工具，无需另装 CLI。额度通常每分钟刷新一次，切换账户后会重新查询。Antigravity 直接读取当前模型，切换模型后约 3 秒刷新。
+
+## 检查更新
+
+从 v1.3.0 起，桌宠默认按电脑本地日期每天检查一次 [GitHub 最新正式版](https://github.com/OndoP3901/Closure-Assistant/releases/latest)。当天尚未检查时，启动约 10 秒后检查，连续运行跨日时也会检查。手动检查和离线尝试都计入当天次数，同一天重启不会重复自动检查。取消勾选「自动检查更新」后仍可手动点击「检查更新」。
+
+1. 右键打开「桌宠设置」，查看当前版本。发现新版时，展开「发现新版」查看版本号、包大小和更新说明。
+2. 点击「更新并重启」后才会下载完整 ZIP。桌宠会核对大小和 GitHub 附件的 SHA-256，仅提取根目录的 EXE 和许可文件。个人设置、快捷键和联动客户端保持不变。
+3. 旧文件保存在安装目录的 `Closure-backup-进程号` 文件夹中。替换失败、新版无法启动或启动后 35 秒内异常退出时，桌宠会尝试回退。若需手动恢复，请先退出桌宠，再把备份的两个文件复制回安装目录。
+
+更新检查仅请求公开发行信息，不发送对话、账户或用量数据。桌宠会跳过预发布版和低于或等于当前版本的发行包。文件哈希和程序包均来自 GitHub，当前版本没有独立的发行签名。
 
 ## 深色主题
 
@@ -63,12 +96,16 @@ Codex 的发送、停止按钮和思考强度条使用洋红色。空白输入�
 
 | 目录 | 职责 |
 | --- | --- |
-| [tauri/src/](tauri/src/) | Rust 宿主、Windows 窗口与鼠标穿透、设置与自启、音频、应用联动以及测试。 |
+| [tauri/src/](tauri/src/) | Rust 宿主、Windows 窗口与鼠标穿透、设置与自启、全局快捷键、版本更新、音频、应用联动及测试。 |
+| [tauri/icons/](tauri/icons/) | 可露希尔 Q 版图标原图和多尺寸 ICO。Windows 程序与托盘共用该图标。 |
 | [tauri/frontend/](tauri/frontend/) | WebView2 页面入口、Tauri 命令桥接和界面冒烟测试。 |
 | [shared/companion/](shared/companion/) | 桌宠前端、Spine 模型与动画、Fusion Pixel 字体、配音，以及 Codex、WorkBuddy 和 Antigravity 的 CDP 观察脚本。 |
 | [themes/](themes/) | 四款应用的主题及启动脚本、DSH 联动脚本和联动测试。 |
+| [scripts/](scripts/) | Windows 发行包检查脚本。 |
 | `tauri/target/release/` | 默认的本地 Release 构建输出目录。 |
+| `tauri/local-runtime/` | 可选的本机运行目录，独立于 Cargo 构建缓存。 |
 | `tauri/dist/` | 存放本地发行包。 |
+| `archive/` | 本地历史构建、日志与预览图，不提交到 Git。 |
 
 ### 技术结构
 
@@ -92,13 +129,22 @@ cargo build --locked --release
 
 构建完成后，从仓库根目录直接打开 `tauri/target/release/closure-companion-tauri.exe`。如果设置了 `CARGO_TARGET_DIR`，请打开该目标目录下 `release/` 中的 EXE。
 
+长期运行或开机自启时，建议退出桌宠后，将新构建的 EXE 和仓库根目录的 `THIRD-PARTY-NOTICES.md` 一起复制到 `tauri/local-runtime/`，再从该目录启动。这样清理构建缓存不会移除正在使用的程序。后续从源码更新时也要替换运行目录里的文件。
+
 ### GitHub Release 发布规范
 
-- Git 标签使用 `v主版本号.次版本号.修订号`，例如 `v1.2.0`。
-- Release 标题统一为 `Closure Assistant <Git 标签>`。例如，标签为 `v1.2.0` 时，标题必须为 `Closure Assistant v1.2.0`。
+- Git 标签使用 `v主版本号.次版本号.修订号`，例如 `v1.3.0`。
+- Release 标题统一为 `Closure Assistant <Git 标签>`。例如，标签为 `v1.3.0` 时，标题必须为 `Closure Assistant v1.3.0`。
 - 新版本的完整包命名为 `Closure-Assistant-<Git 标签>-win-x64.zip`。v1.2.0 及更早版本保留原文件名，已有下载链接仍可使用。
 - 附件只上传完整 ZIP，并在发布说明中写入该 ZIP 的 SHA-256。
+- 自动更新读取 GitHub 附件的 `digest` 字段，要求为 `sha256:` 加 64 位十六进制摘要。完整 ZIP 不超过 128 MiB，两个根目录文件使用存储或 Deflate 压缩。发布后应将正式版标记为 Latest。
 - 发布前核对标题中的大小写和空格，确认版本号与 Git 标签、ZIP 文件名一致。
+
+将 EXE 和 `THIRD-PARTY-NOTICES.md` 放在 ZIP 根目录，保存到 `tauri/dist/`。创建指向当前提交的本地版本标签后，在仓库根目录运行以下命令检查版本、标签、文件名和包内容，并输出 SHA-256。
+
+```powershell
+powershell.exe -NoProfile -File .\scripts\Test-Release.ps1 -Tag v1.3.0
+```
 
 ### 测试主题与联动
 
@@ -108,6 +154,6 @@ cargo build --locked --release
 node --test 'themes/tests/*.test.cjs'
 ```
 
-### 授权
+## 授权
 
 完整 ZIP 根目录随附第三方声明，可离线查阅游戏素材版权、字体署名，以及桌宠、主题和第三方依赖的许可原文。[第三方许可与素材版权声明](THIRD-PARTY-NOTICES.md)

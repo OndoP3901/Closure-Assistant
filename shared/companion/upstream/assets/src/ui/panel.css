@@ -1,0 +1,132 @@
+.closure-panel {
+  --surface: #0a0b16;
+  --line: #37384e;
+  --quiet: #b0bad4;
+  --pink: #ff70b6;
+  --accent: #ae99ff;
+  position: fixed;
+  z-index: 2147482002;
+  pointer-events: auto;
+  user-select: none;
+  width: min(642px, 100vw - 16px);
+  max-height: min(720px, 100vh - 16px);
+  border: 1px solid #515276;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 12px 36px #0807194d;
+  color: #f5f5ff;
+  font: 13px/1.4 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.closure-panel:not([hidden]) { display: flex; flex-direction: column }
+.closure-panel, .closure-panel * { box-sizing: border-box }
+/* Keep the Codex CRT layer fixed to the panel while the list scrolls. */
+.closure-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(180deg, rgb(255 255 255 / 1.12%) 0 1px, rgb(0 0 0 / 0.88%) 1px 3px),
+    radial-gradient(ellipse 130% 110% at 50% 0%, transparent 62%, rgb(8 8 16 / 26%) 100%);
+}
+.closure-panel header, .closure-panel footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  padding: 0 17px;
+  gap: 10px;
+}
+.closure-panel header {
+  min-height: 78px;
+  /* Match themes/codex/decoration.css without the navigation rail. */
+  --grid: rgb(238 240 255 / 5%);
+  color: #eef0ff;
+  background-color: #1d2180;
+  background-image:
+    repeating-linear-gradient(90deg, var(--grid) 0 1px, transparent 1px 8px),
+    repeating-linear-gradient(0deg, var(--grid) 0 1px, transparent 1px 8px),
+    linear-gradient(180deg, #3a3fd8, #2b30b8 45%, transparent);
+  box-shadow: inset 0 -1px 0 #ff3ea5, inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.closure-panel svg { width: 14px; height: 14px; flex: none }
+.closure-panel .ca-pet { width: 46px; height: 46px }
+.closure-panel .brand { flex: 1 }
+.closure-panel small {
+  color: #eef0ff;
+  font: bold 11px Consolas, monospace;
+  letter-spacing: 1px;
+}
+.closure-panel h2 { margin: 2px 0 0; font-size: 21px }
+.closure-panel .switch {
+  display: flex;
+  background: #161725;
+  padding: 3px;
+  border-radius: 10px;
+}
+.closure-panel button:not([hidden]), .closure-panel .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--quiet);
+}
+.closure-panel button {
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  padding: 6px 10px;
+}
+.closure-panel button:hover { background: #ffffff10; color: white }
+.closure-panel button[aria-pressed=true] {
+  background: #242537;
+  color: var(--pink);
+  box-shadow: 0 1px 4px #0004;
+  font-weight: 600;
+}
+.closure-panel .rows {
+  background-image:
+    radial-gradient(ellipse at 82% 4%, rgb(126 14 228 / 7%), transparent 60%),
+    radial-gradient(ellipse at 50% 115%, rgb(66 58 216 / 13%), transparent 70%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #595677 transparent;
+  padding: 0 17px;
+}
+.closure-panel [data-agent=workbuddy] { --accent: #ffc071 }
+.closure-panel [data-agent=antigravity] { --accent: #63dceb }
+.closure-panel .logo {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border-radius: 9px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.closure-panel .logo svg { width: 24px; height: 24px }
+.closure-panel footer {
+  min-height: 44px;
+  color: var(--quiet);
+  font-size: 12px;
+  background: #101222;
+  border-top: 1px solid var(--line);
+}
+@media (forced-colors: active) {
+  .closure-panel::after { content: none }
+  .closure-panel header, .closure-panel .rows { background-image: none }
+}
+@media (max-width: 570px) {
+  .closure-panel .ca-pet, .closure-panel small { display: none }
+  .closure-panel h2 { font-size: 16px }
+  .closure-panel header { min-height: 56px; flex-wrap: wrap; padding-block: 8px }
+}
+@media (max-width: 392px) {
+  .closure-panel .switch button { padding: 5px }
+  .closure-panel .switch svg { display: none }
+}

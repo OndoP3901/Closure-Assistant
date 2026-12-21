@@ -153,6 +153,47 @@ impl Hub {
                 .cmp(&(a.0, a.1, a.2))
                 .then_with(|| a.3.cmp(&b.3))
         });
+        // A background conversation can be running while the pet follows another
+        // client. Keep each row's task and token counters on the same conversation.
+        let mut tasks: [Option<&Value>; HOSTS.len()] = [None; HOSTS.len()];
+        for (_, _, active, _, index, _, value) in &candidates {
+            let slot = &mut tasks[*index];
+            if slot.is_none_or(|prev| *active && prev["work"]["active"] != true) {
+                *slot = Some(value);
+            }
+        }
+        let agents: Vec<_> = state
+            .hosts
+            .iter()
+            .enumerate()
+            .map(|(index, host)| {
+                let linked = enabled(settings, index);
+                let mut row = json!({"host": HOSTS[index], "name": NAMES[index],
+                "enabled": linked, "connected": linked && host.connected});
+                if linked && host.connected {
+                    for field in [
+                        "quota",
+                        "credits",
+                        "wallets",
+                        "bonusWallets",
+                        "accountStatus",
+                    ] {
+                        if let Some(value) = host.account.get(field) {
+                            row[field] = value.clone();
+                        }
+                    }
+                    row["task"] = json!(match tasks[index] {
+                        Some(value) => task_status(value),
+                        None if host.conversations.is_some() => "idle",
+                        None => "unavailable",
+                    });
+                    if let Some(value) = tasks[index] {
+                        row["tokenUsage"] = value["closureCompanion"]["tokenUsage"].clone();
+                    }
+                }
+                row
+            })
+            .collect();
         let selected = candidates.first();
         let focus = selected.map(|candidate| candidate.3.clone());
         if state.focus != focus {
@@ -182,7 +223,7 @@ impl Hub {
         }
         companion.entry("quota").or_insert(json!([]));
         companion.extend(object(&json!({
-            "focusKey":state.focus,"focusRevision":state.revision,"following":!accounts.is_empty(),"accounts":accounts,
+            "focusKey":state.focus,"focusRevision":state.revision,"following":!accounts.is_empty(),"accounts":accounts,"agents":agents,
         })));
         let mut end = object(&state.details[1]);
         end.entry("kind").or_insert(json!("completed"));
@@ -197,6 +238,30 @@ impl Hub {
             "userInput":with(&state.details[5], json!({"seq":state.totals[5]})),
         })
     }
+}
+
+fn task_status(value: &Value) -> &'static str {
+    if value["work"]["active"] == true {
+        return if value["waiting"]
+            .as_bool()
+            .unwrap_or(value["userInput"]["scene"] == "question")
+        {
+            "waiting"
+        } else if value["work"]["mode"] == "outputting" {
+            "outputting"
+        } else {
+            "thinking"
+        };
+    }
+    if value["taskEnded"] != false && value["turnEnd"]["seq"].as_u64().unwrap_or(0) > 0 {
+        match value["turnEnd"]["kind"].as_str() {
+            Some("completed") => return "completed",
+            Some("error") => return "error",
+            Some("interrupted") => return "interrupted",
+            _ => {}
+        }
+    }
+    "idle"
 }
 
 fn counters(value: &Value) -> [u64; SIGNALS] {
@@ -309,11 +374,16 @@ pub struct Conversation {
     error: String,
     end_reason: String,
     scene: String,
+    task_ended: bool,
+    waiting: bool,
 }
 
 impl Conversation {
     pub fn begin(&mut self, notify: bool) {
         self.active = true;
+        // Retain the last event for the pet even if a new turn starts between polls.
+        self.waiting = false;
+        self.task_ended = false;
         self.talk_until = 0;
         self.turn_tokens = None;
         self.start += u64::from(notify);
@@ -321,6 +391,8 @@ impl Conversation {
 
     pub fn end(&mut self, kind: &str, reason: &str, notify: bool) {
         self.active = false;
+        self.task_ended = notify;
+        self.waiting = false;
         if notify {
             self.complete += 1;
             self.end_kind = kind.into();
@@ -344,6 +416,7 @@ impl Conversation {
     pub fn input(&mut self, kind: &str) {
         self.input += 1;
         self.scene = kind.into();
+        self.waiting = kind == "question";
     }
 
     pub fn snapshot(&self, id: &str, timestamp: u64) -> Value {
@@ -360,6 +433,7 @@ impl Conversation {
             .map(|total| json!({"total":total,"turn":self.turn_tokens}));
         json!({
             "id":id,"lastActivityAt":self.at,"work":{"active":active,"mode":mode},
+            "taskEnded":self.task_ended,"waiting":self.waiting,
             "turnStartSeq":self.start,"turnEnd":{"seq":self.complete,"kind":self.end_kind,"reason":self.end_reason},
             "tools":{"ok":self.tool_ok,"fail":self.tool_fail},
             "errors":{"count":self.errors,"message":self.error},"userInput":{"seq":self.input,"scene":self.scene},

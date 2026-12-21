@@ -242,12 +242,12 @@ mod tests {
             account(Path::new(&local), Path::new(&roaming)).expect("Antigravity renderer");
         assert_eq!(account["accountStatus"], "ready");
         let quota = account["quota"].as_array().expect("quota array");
-        assert!(!quota.is_empty());
-        assert!(quota.iter().all(|window| {
-            matches!(window["minutes"].as_u64(), Some(300 | 10080))
-                && window["remaining"]
-                    .as_f64()
-                    .is_some_and(|value| (0.0..=100.0).contains(&value))
-        }));
+        assert_eq!(quota.len(), 1);
+        assert!(quota[0]["remaining"]
+            .as_f64()
+            .is_some_and(|value| (0.0..=100.0).contains(&value)));
+        if let Some(reset) = quota[0].get("resetsAt") {
+            assert!(reset.as_u64().is_some_and(|ms| ms > 1_000_000_000_000));
+        }
     }
 }

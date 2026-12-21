@@ -8,8 +8,10 @@ mod install;
 mod launch;
 mod linked;
 mod settings;
+mod shortcuts;
 #[cfg(test)]
 mod tests;
+mod update;
 mod windows;
 mod workbuddy;
 
@@ -45,11 +47,30 @@ struct Ready(AtomicBool);
 #[derive(Default)]
 struct TrayReveal(AtomicBool);
 
+#[derive(Default)]
+struct Overlay(AtomicBool);
+
+#[tauri::command]
+fn shortcut_overlay(
+    overlay: State<'_, Overlay>,
+    reveal: State<'_, TrayReveal>,
+    visible: bool,
+    show_pet: bool,
+) {
+    overlay.0.store(visible, Ordering::Release);
+    if show_pet {
+        reveal.0.store(true, Ordering::Release);
+    }
+}
+
 fn reveal_pet(app: &AppHandle) {
     let Some(window) = app.get_webview_window("pet") else {
         return;
     };
     app.state::<TrayReveal>().0.store(true, Ordering::Release);
+    app.state::<shortcuts::Shortcuts>()
+        .events
+        .send("reveal", None);
     if let Ok(Some(monitor)) = window
         .cursor_position()
         .and_then(|point| window.monitor_from_point(point.x, point.y))
@@ -94,7 +115,10 @@ fn frontend_ready(
     window: WebviewWindow,
     ready: State<'_, Ready>,
     runtime: State<'_, Runtime>,
+    overlay: State<'_, Overlay>,
 ) -> Result<(), String> {
+    // The previous page's temporary panel disappears when linkage reloads the webview.
+    overlay.0.store(false, Ordering::Release);
     window
         .set_ignore_cursor_events(true)
         .map_err(|error| error.to_string())?;
@@ -404,11 +428,8 @@ fn start_runtime(app: &AppHandle, local: &Path) {
                     next = std::time::Instant::now();
                 } else if std::time::Instant::now() >= next {
                     let account = antigravity::account(&antigravity_local, &quota_roaming);
-                    let interval = match account.as_ref() {
-                        Some(value) if value["accountStatus"] == "forbidden" => 120,
-                        Some(_) => 15,
-                        None => 5,
-                    };
+                    // Read the model selector's local state without issuing any quota RPCs.
+                    let interval = if account.is_some() { 3 } else { 5 };
                     next = std::time::Instant::now() + Duration::from_secs(interval);
                     *antigravity_quota.lock().unwrap() = account.unwrap_or_default();
                 }
@@ -451,22 +472,33 @@ fn start_runtime(app: &AppHandle, local: &Path) {
                 } else {
                     windows::foreground_bounds(settings, &window.state::<Installs>())
                 };
+                // Recording temporarily puts our own settings panel in the foreground.
+                if !settings.show_outside_codex
+                    && window.state::<shortcuts::Shortcuts>().recording()
+                {
+                    thread::sleep(Duration::from_millis(75));
+                    continue;
+                }
                 if settings.show_outside_codex || foreground.is_some() {
                     reveal.0.store(false, Ordering::Release);
                 }
-                let target = if settings.show_outside_codex || reveal.0.load(Ordering::Acquire) {
-                    window.current_monitor().ok().flatten().map(|monitor| {
-                        let area = monitor.work_area();
-                        (
-                            area.position.x,
-                            area.position.y,
-                            area.size.width,
-                            area.size.height,
-                        )
-                    })
-                } else {
-                    foreground
-                };
+                let temporary =
+                    foreground.is_none() && window.state::<Overlay>().0.load(Ordering::Acquire);
+                let target =
+                    if settings.show_outside_codex || reveal.0.load(Ordering::Acquire) || temporary
+                    {
+                        window.current_monitor().ok().flatten().map(|monitor| {
+                            let area = monitor.work_area();
+                            (
+                                area.position.x,
+                                area.position.y,
+                                area.size.width,
+                                area.size.height,
+                            )
+                        })
+                    } else {
+                        foreground
+                    };
                 if let Some((x, y, width, height)) = target {
                     if target != last {
                         let _ = window.set_position(PhysicalPosition::new(x, y));
@@ -538,8 +570,10 @@ fn main() {
     let app = builder
         .manage(Cursor::default())
         .manage(Hub::default())
+        .manage(update::Updates::default())
         .manage(Ready::default())
         .manage(TrayReveal::default())
+        .manage(Overlay::default())
         .manage(Installs::new(&local))
         .manage(LaunchLock::default())
         .manage(options)
@@ -558,6 +592,7 @@ fn main() {
                 }
             };
             app.manage(audio::Audio::start(app.handle().clone()));
+            app.manage(shortcuts::Shortcuts::start(&options.profile, options.smoke));
             create_window(app.handle(), &options)?;
             create_tray(app.handle())?;
             if !options.smoke {
@@ -569,8 +604,16 @@ fn main() {
             frontend_ready,
             frontend_failed,
             start_cursor,
+            shortcuts::subscribe_shortcuts,
+            shortcuts::smoke_shortcut,
+            shortcuts::save_shortcuts,
+            shortcuts::record_shortcut,
+            shortcut_overlay,
             cursor::cursor_result,
             runtime_settings,
+            update::update_status,
+            update::check_update,
+            update::install_update,
             set_runtime_setting,
             linked_state,
             launch_agent,

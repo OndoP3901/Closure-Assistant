@@ -68,6 +68,7 @@ export function createState(deps) {
     if (!s || typeof s !== 'object') return
     var prev = lastState
     lastState = s
+    deps.updateAgents?.(s)
     var first = !prev
     const focusChanged = !first && (s.closureCompanion?.focusKey ?? null) !== (prev.closureCompanion?.focusKey ?? null)
     if (focusChanged) {

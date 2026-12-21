@@ -22,6 +22,97 @@ fn host(instance: &str, id: &str, at: u64, turns: u64) -> Host {
 }
 
 #[test]
+fn monitor_keeps_each_active_task_and_its_usage_even_when_the_pet_changes_focus() {
+    let mut settings = Settings {
+        codex_linked: true,
+        dsh_linked: true,
+        workbuddy_linked: false,
+        antigravity_linked: true,
+        ..Default::default()
+    };
+    let hub = Hub::default();
+    let mut codex = host("app", "first", 1, 1);
+    let rows = codex.conversations.as_mut().unwrap();
+    rows[0]["closureCompanion"] = json!({"tokenUsage":{"turn":0,"total":23}});
+    rows[0]["userInput"] = json!({"scene":"question"});
+    rows.push(
+        json!({"id":"recent","lastActivityAt":3,"work":{"active":false},
+        "closureCompanion":{"tokenUsage":{"total":98}}}),
+    );
+    hub.set(0, codex);
+    let mut dsh = host("app", "other", 4, 1);
+    let row = &mut dsh.conversations.as_mut().unwrap()[0];
+    row["work"]["mode"] = json!("outputting");
+    row["closureCompanion"] = json!({"tokenUsage":{"total":7,"scope":"observed"}});
+    hub.set(1, dsh);
+    hub.set(2, host("app", "disabled", 5, 1));
+    hub.set(
+        3,
+        Host {
+            connected: true,
+            account: json!({"quota":[{"remaining":0}]}),
+            ..Host::default()
+        },
+    );
+    let data = hub.snapshot(settings);
+    let agents = &data["closureCompanion"]["agents"];
+    assert_eq!(agents[0]["task"], "waiting");
+    assert_eq!(agents[0]["tokenUsage"], json!({"turn":0,"total":23}));
+    assert_eq!(agents[1]["task"], "outputting");
+    assert_eq!(agents[1]["tokenUsage"]["scope"], "observed");
+    assert_eq!(data["closureCompanion"]["tokenUsage"]["total"], 7);
+    assert_eq!(agents[2]["connected"], false);
+    assert_eq!(agents[3]["task"], "unavailable");
+    assert_eq!(agents[3]["quota"][0]["remaining"], 0);
+    hub.poll(0, Host::default());
+    settings.dsh_linked = false;
+    let data = hub.snapshot(settings);
+    let agents = &data["closureCompanion"]["agents"];
+    assert_eq!(agents[0]["connected"], false);
+    assert!(agents[0]["tokenUsage"].is_null());
+    assert_eq!(agents[1]["enabled"], false);
+    assert!(agents[1]["tokenUsage"].is_null());
+}
+
+#[test]
+fn monitor_does_not_replay_a_question_or_failure_in_the_next_turn() {
+    let settings = Settings {
+        codex_linked: true,
+        ..Default::default()
+    };
+    let hub = Hub::default();
+    let snapshot = |conversation: &linked::Conversation| {
+        let mut client = host("test", "test", 0, 0);
+        client.conversations = Some(vec![conversation.snapshot("test", 0)]);
+        hub.set(0, client);
+        hub.snapshot(settings)
+    };
+    let mut conversation = linked::Conversation::default();
+    conversation.begin(true);
+    conversation.input("question");
+    assert_eq!(
+        snapshot(&conversation)["closureCompanion"]["agents"][0]["task"],
+        "waiting"
+    );
+    conversation.end("error", "failed", true);
+    conversation.begin(true);
+    let data = snapshot(&conversation);
+    assert_eq!(data["closureCompanion"]["agents"][0]["task"], "thinking");
+    assert_eq!(data["turnEnd"]["kind"], "error");
+    conversation.end("completed", "", false);
+    assert_eq!(
+        snapshot(&conversation)["closureCompanion"]["agents"][0]["task"],
+        "idle"
+    );
+    conversation.begin(true);
+    conversation.end("completed", "", true);
+    assert_eq!(
+        snapshot(&conversation)["closureCompanion"]["agents"][0]["task"],
+        "completed"
+    );
+}
+
+#[test]
 fn newest_conversation_wins_without_replaying_other_events() {
     let settings = Settings {
         codex_linked: true,

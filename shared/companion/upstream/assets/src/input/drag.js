@@ -3,7 +3,7 @@
 // 拖动时冻结页面其它交互：命中 pointerdown 就 preventDefault + stopImmediatePropagation，
 // 按下期间拦住 mousedown/selectstart/dragstart，铺透明挡板，松手吞掉合成 click。
 // 依赖注入：hitTest / pet / host / clampPos / applyPosition / settle / followBubble /
-// playSegment / showBubble / showValleySticker / openPanel / closePanel / panelIsOpen / insidePanel。
+// playSegment / showBubble / showValleySticker / openPanel / closePanel / panelIsOpen / insidePanel / toggleAgentPanel。
 
 import { DRAG_THRESHOLD_SQ } from '../core/env.js'
 
@@ -22,7 +22,6 @@ export function createDrag(deps) {
   var closePanel = deps.closePanel
   var panelIsOpen = deps.panelIsOpen
   var insidePanel = deps.insidePanel
-  var showQuota = deps.showQuota
   var listeners = []
   function listen(target, type, fn, opts) {
     target.addEventListener(type, fn, opts)
@@ -115,11 +114,10 @@ export function createDrag(deps) {
     // 只要出现新的按下，就说明用户有了新意图：撤销上次松手留下的 click 吞口
     swallowClick = false
     if (insidePanel(e.target)) return
-    if (e.button === 1 && hitTest(e.clientX, e.clientY)) {
+    if (e.button === 1 && !drag && hitTest(e.clientX, e.clientY)) {
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (panelIsOpen()) closePanel()
-      showQuota?.()
+      deps.toggleAgentPanel()
       return
     }
     if (e.button !== 0) return
@@ -203,6 +201,8 @@ export function createDrag(deps) {
     e.preventDefault()
     e.stopImmediatePropagation()
   }, true)
+
+  // The middle button already toggled the panel on pointerdown.
   listen(window, 'auxclick', function (e) {
     if (e.button !== 1 || insidePanel(e.target) || !hitTest(e.clientX, e.clientY)) return
     e.preventDefault()

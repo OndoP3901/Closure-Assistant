@@ -10,60 +10,6 @@ import { dialogue } from '../core/dialogue.js'
 import { BUBBLE_FONT_MIN, normalizeSettings, getStandaloneVoiceQueue, getVoiceQueues } from '../shared/protocol.js'
 import { createVoiceRotation } from '../core/voice-rotation.js'
 
-export function quotaLines(state) {
-  const companion = state?.closureCompanion
-  const lines = Array.isArray(companion?.accounts)
-    ? companion.accounts.filter(account => account.connected === true).flatMap(accountLines)
-    : modelQuotaLines(companion)
-  const usage = companion?.tokenUsage
-  if (Number.isSafeInteger(usage?.turn) && usage.turn >= 0) {
-    lines.push(`这轮用了 ${usage.turn.toLocaleString('zh-CN')} Token`)
-  }
-  if (Number.isSafeInteger(usage?.total) && usage.total >= 0) {
-    const observed = usage.scope === 'observed' || (companion.host === 'dsh' && usage.scope !== 'conversation')
-    const label = observed ? '本次联动已统计' : '这段对话共用了'
-    lines.push(`${label} ${usage.total.toLocaleString('zh-CN')} Token`)
-  }
-  return lines
-}
-
-function accountLines(account) {
-  const prefix = account.name || account.host
-  if (account.host === 'workbuddy' && account.credits) {
-    return [`WorkBuddy 积分${account.credits.unlimited ? '不限量' : '还剩 ' + account.credits.balance}`]
-  }
-  if (account.host === 'dsh' && account.accountStatus === 'ready') {
-    const walletLine = (wallet, bonus) => `DSH ${bonus ? '赠送余额' : '官方余额'} ${Number(wallet.balance).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 })} ${wallet.currency}`
-    const result = [...(account.wallets || []).map(v => walletLine(v, false)), ...(account.bonusWallets || []).map(v => walletLine(v, true))]
-    return result.length ? result : ['DSH 官方余额：暂无钱包']
-  }
-  if (account.host === 'codex') {
-    const values = modelQuotaLines(account)
-    return values.length ? values.map(line => prefix + ' ' + line) : ['Codex：官方账户额度暂不可用']
-  }
-  if (account.host === 'antigravity') {
-    if (account.accountStatus === 'forbidden') return ['Antigravity：当前账号无权查询模型额度']
-    if (account.accountStatus === 'disconnected') return ['Antigravity：等待额度连接']
-    const values = modelQuotaLines({ quota: account.quota })
-    return values.length ? values.map(line => prefix + ' ' + line) : ['Antigravity：模型额度暂不可用']
-  }
-  const message = { 'signed-out': '未登录官方账号', unavailable: '官方余额暂不可用', disconnected: '等待连接', checking: '正在查询余额' }[account.accountStatus] || '等待官方余额'
-  return [`${prefix}：${message}`]
-}
-
-function modelQuotaLines(companion) {
-  const lines = []
-  for (const { minutes, remaining } of companion?.quota || []) {
-    const window = minutes % 1440 === 0 ? minutes / 1440 + ' 天'
-      : minutes % 60 === 0 ? minutes / 60 + ' 小时' : minutes + ' 分钟'
-    lines.push(`${window}额度还剩 ${Math.round(remaining * 10) / 10}%`)
-  }
-  if (companion?.credits) {
-    lines.push(`ChatGPT 积分${companion.credits.unlimited ? '不限量' : '还剩 ' + companion.credits.balance}`)
-  }
-  return lines
-}
-
 export function createBubble(deps) {
   var getState = deps.getState
   var pet = deps.pet
@@ -312,10 +258,6 @@ export function createBubble(deps) {
     }
     var lines = []
     var s = getState()
-    if (bubbleMode === 'quota') {
-      const usage = quotaLines(s)
-      return usage.length ? usage : ['还没有连接应用，请在右键菜单开启联动。']
-    }
     if (interactionText) return [interactionText]
     if (s?.closureCompanion) return lines
     var b = s && s.balance
@@ -428,6 +370,7 @@ export function createBubble(deps) {
 
   let taskDialogueShown = false
   function showDialogue(scene, eventText = '', eventMs = 0, mode = scene) {
+    if (deps.isHidden?.()) return false
     if (!settings.bubble || document.hidden || (!eventText && Date.now() < bubbleEventUntil)) return false
     if (taskDialogueShown && (mode === 'working' || mode === 'idle' || mode === 'startup')) return false
     const standalone = scene === 'standalone'
@@ -445,14 +388,8 @@ export function createBubble(deps) {
     return true
   }
 
-  function showQuota() {
-    if (!settings.bubble) return false
-    showBubble(null, null, '', 'quota')
-    return true
-  }
-
   function showBubble(eventText, eventMs, clickedLine = '', mode = 'info') {
-    if (!settings.bubble) return
+    if (!settings.bubble || deps.isHidden?.()) return
     taskDialogueShown = false
     audio.stopVoice()
     ensureFont()
@@ -470,7 +407,7 @@ export function createBubble(deps) {
     if (!refreshBubble()) return
     bubbleShown = true
     // 新内容才重新"弹"一次；只是刷新数字时不打断动画
-    if (!wasVisible || eventText || clickedLine || mode === 'quota') popBubbleIn()
+    if (!wasVisible || eventText || clickedLine) popBubbleIn()
     else bubbleEl.style.opacity = '1'
     // ⚠️ 事件气泡到"文字过期"就收起，**不能**拖到 5.2s：
     //    否则过期后内容会回落成余额/花费，看起来像"思考中突然弹余额"。
@@ -520,6 +457,6 @@ export function createBubble(deps) {
   }
 
   ensureFont()
-  return { show: showBubble, showDialogue, showQuota: showQuota, showInteraction: showInteraction, refresh: refreshBubble, follow: followBubble, hide: hideBubble,
-    hideDialogue: () => { if (bubbleMode !== 'quota') hideBubble() }, dispose: dispose, isShown: function () { return bubbleShown } }
+  return { show: showBubble, showDialogue, showInteraction: showInteraction, refresh: refreshBubble, follow: followBubble, hide: hideBubble,
+    hideDialogue: hideBubble, dispose: dispose, isShown: function () { return bubbleShown } }
 }

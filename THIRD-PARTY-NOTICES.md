@@ -1,10 +1,10 @@
 # 第三方许可与素材版权声明
 
-适用于「Closure Assistant · 可露希尔」v1.2.0 Windows x64 完整发行包。组件表中的数字指向本文件内的许可原文或署名，可离线查阅。
+适用于「Closure Assistant · 可露希尔」v1.3.0 Windows x64 完整发行包。组件表中的数字指向本文件内的许可原文或署名，可离线查阅。
 
 ## 角色、声音与字体
 
-《明日方舟》可露希尔的 Spine 模型、贴图和界面音效版权归上海鹰角网络所有。干员配音和卫戍协议终端语音版权归游戏权利人所有。本项目出于非商业同人创作目的使用上述游戏内素材。[配音来源](https://arknights.wiki.gg/wiki/Closure/Dialogue)
+《明日方舟》可露希尔的 Spine 模型、贴图和界面音效版权归上海鹰角网络所有。干员配音和卫戍协议终端语音版权归游戏权利人所有。应用和托盘图标参考卫戍协议终端主题「“全能的”可露希尔」绘制。本项目出于非商业同人创作目的使用上述游戏内素材。[配音来源](https://arknights.wiki.gg/wiki/Closure/Dialogue)
 
 桌宠使用 Fusion Pixel 的 12px 简体中文比例版。表中列出了字体及其字形来源的授权与署名。[Fusion Pixel 2026.11.10](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10)
 
@@ -47,6 +47,7 @@ WebView2 Loader 的声明取自与本版静态链接库一致的微软 SDK。Rus
 | [cfb 0.14.0](https://crates.io/crates/cfb/0.14.0) | MIT | Copyright (c) 2017 Matthew D. Steele<br>[1](#notice-1) |
 | [cfg-if 1.0.5](https://crates.io/crates/cfg-if/1.0.5) | MIT OR Apache-2.0 | Copyright (c) 2014 Alex Crichton<br>[1](#notice-1) |
 | [chrono 0.4.45](https://crates.io/crates/chrono/0.4.45) | MIT OR Apache-2.0 | [14](#notice-14) |
+| [constant_time_eq 0.6.2](https://crates.io/crates/constant_time_eq/0.6.2) | CC0-1.0 OR MIT-0 OR Apache-2.0 | [15](#notice-15) |
 | [cookie 0.18.3](https://crates.io/crates/cookie/0.18.3) | MIT OR Apache-2.0 | Copyright 2017 Sergio Benitez<br>Copyright 2014 Alex Chricton<br>Copyright (c) 2017 Sergio Benitez<br>Copyright (c) 2014 Alex Crichton<br>[1](#notice-1) |
 | [cpal 0.16.0](https://crates.io/crates/cpal/0.16.0) | Apache-2.0 | [15](#notice-15) |
 | [cpufeatures 0.2.17](https://crates.io/crates/cpufeatures/0.2.17) | MIT OR Apache-2.0 | Copyright (c) 2020-2025 The RustCrypto Project Developers<br>[1](#notice-1) |
@@ -172,6 +173,7 @@ WebView2 Loader 的声明取自与本版静态链接库一致的微软 SDK。Rus
 | [tracing-core 0.1.36](https://crates.io/crates/tracing-core/0.1.36) | MIT | Copyright (c) 2019 Tokio Contributors<br>Copyright (c) 2014 Mathijs van de Nes<br>[1](#notice-1) |
 | [tray-icon 0.25.1](https://crates.io/crates/tray-icon/0.25.1) | MIT OR Apache-2.0 | Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy<br>PackageCopyrightText: 2020-2022, The Tauri Programme in the Commons Conservancy<br>[1](#notice-1) |
 | [tungstenite 0.28.0](https://crates.io/crates/tungstenite/0.28.0) | MIT OR Apache-2.0 | Copyright (c) 2017 Alexey Galakhov<br>Copyright (c) 2016 Jason Housley<br>[1](#notice-1) |
+| [typed-path 0.13.0](https://crates.io/crates/typed-path/0.13.0) | MIT OR Apache-2.0 | [1](#notice-1) |
 | [typeid 1.0.3](https://crates.io/crates/typeid/1.0.3) | MIT OR Apache-2.0 | [1](#notice-1) |
 | [typenum 1.20.1](https://crates.io/crates/typenum/1.20.1) | MIT OR Apache-2.0 | Copyright 2014 Paho Lurie-Gregg<br>Copyright (c) 2014 Paho Lurie-Gregg<br>[40](#notice-40)、[1](#notice-1) |
 | [unicode-segmentation 1.13.3](https://crates.io/crates/unicode-segmentation/1.13.3) | MIT OR Apache-2.0 | Copyright (c) 2015 The Rust Project Developers<br>[41](#notice-41)、[1](#notice-1) |
@@ -216,8 +218,10 @@ WebView2 Loader 的声明取自与本版静态链接库一致的微软 SDK。Rus
 | [zerocopy 0.8.66](https://crates.io/crates/zerocopy/0.8.66) | BSD-2-Clause OR Apache-2.0 OR MIT | Copyright 2023 The Fuchsia Authors<br>[47](#notice-47)、[1](#notice-1) |
 | [zerofrom 0.1.8](https://crates.io/crates/zerofrom/0.1.8) | Unicode-3.0 | [20](#notice-20) |
 | [zeroize 1.9.2](https://crates.io/crates/zeroize/1.9.2) | Apache-2.0 OR MIT | Copyright (c) 2018-2026 The RustCrypto Project Developers<br>[1](#notice-1) |
+| [zeroize_derive 1.5.0](https://crates.io/crates/zeroize_derive/1.5.0) | Apache-2.0 OR MIT | Copyright (c) 2019-2026 The RustCrypto Project Developers<br>[1](#notice-1) |
 | [zerotrie 0.2.5](https://crates.io/crates/zerotrie/0.2.5) | Unicode-3.0 | [20](#notice-20) |
 | [zerovec 0.11.9](https://crates.io/crates/zerovec/0.11.9) | Unicode-3.0 | [20](#notice-20) |
+| [zip 9.10.0](https://crates.io/crates/zip/9.10.0) | MIT | Copyright (c) 2014 Mathijs van de Nes<br>[1](#notice-1) |
 | [zmij 1.0.23](https://crates.io/crates/zmij/1.0.23) | MIT | [1](#notice-1) |
 
 ## 许可与署名原文

@@ -1,14 +1,12 @@
 import { dialogue, VOICE_SCENES } from '../core/dialogue.js'
 import { getStandaloneVoiceQueue, getVoiceQueues } from '../shared/protocol.js'
 
-const buttonStyle = 'padding:3px 7px;border:1px solid #545969;border-radius:6px;background:#303442;color:inherit;font:inherit;cursor:pointer'
 const listStyle = 'overflow:auto;overscroll-behavior:contain;margin:4px 0;padding:0;list-style:none'
 
 function button(label, action) {
   const element = document.createElement('button')
   element.type = 'button'
   element.textContent = label
-  element.style.cssText = buttonStyle
   element.addEventListener('click', action)
   return element
 }
@@ -18,12 +16,9 @@ export function createVoiceQueues({ settings, saveSettings, previewVoice, stopVo
   let group = ''
   const menu = document.createElement('details')
   menu.id = 'dsh-closure-voice-queues'
-  menu.style.cssText = 'margin-top:8px;border-top:1px solid #444958;padding-top:5px'
   const heading = document.createElement('summary')
   heading.textContent = '语音队列'
-  heading.style.cursor = 'pointer'
   const editor = document.createElement('div')
-  editor.style.cssText = 'width:min(420px,calc(100vw - 44px));padding-top:6px'
   menu.append(heading, editor)
 
   const modes = document.createElement('div')
@@ -60,7 +55,7 @@ export function createVoiceQueues({ settings, saveSettings, previewVoice, stopVo
   queueList.style.cssText = listStyle + ';max-height:min(135px,22vh)'
   queueList.dataset.queueList = ''
   const catalogHeading = document.createElement('div')
-  catalogHeading.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;border-top:1px solid #444958;padding-top:6px'
+  catalogHeading.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;border-top:1px solid var(--line);padding-top:6px'
   const catalogTitle = document.createElement('strong')
   catalogHeading.append(catalogTitle)
   const filters = []
@@ -88,7 +83,7 @@ export function createVoiceQueues({ settings, saveSettings, previewVoice, stopVo
   const entries = Object.entries(dialogue).map(([id, [title, subtitle]]) => {
     const row = document.createElement('li')
     row.dataset.clip = id
-    row.style.cssText = 'padding:5px 2px;border-bottom:1px solid #444958'
+    row.style.cssText = 'padding:5px 2px;border-bottom:1px solid var(--line)'
     const controls = document.createElement('div')
     controls.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;gap:4px'
     const name = document.createElement('strong')
@@ -109,7 +104,6 @@ export function createVoiceQueues({ settings, saveSettings, previewVoice, stopVo
 
   function select(element, selected) {
     element.setAttribute('aria-pressed', String(selected))
-    element.style.background = selected ? '#525ca9' : '#303442'
   }
 
   function refresh() {

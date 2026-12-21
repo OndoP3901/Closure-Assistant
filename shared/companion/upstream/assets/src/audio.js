@@ -23,6 +23,16 @@ export function createAudio(getSettings) {
   let previewing = false
   let voiceRequest = 0
   let voiceEndTimer
+  let muted = false
+  const effects = new Set()
+
+  function setMuted(value) {
+    muted = value
+    if (!muted) return
+    stopVoice()
+    for (const source of effects) source.stop()
+    effects.clear()
+  }
 
   function audioEnsure() {
     if (!audioCtx) {
@@ -54,7 +64,7 @@ export function createAudio(getSettings) {
 
   function playSound(name) {
     var s = getSettings()
-    if (!s.sound) return
+    if (muted || !s.sound) return
     if (s.volume <= 0.01) return
     var ctx = audioEnsure()
     if (!ctx) return
@@ -69,6 +79,8 @@ export function createAudio(getSettings) {
       src.connect(gain)
       gain.connect(ctx.destination)
       src.start(0)
+      effects.add(src)
+      src.onended = () => effects.delete(src)
     } catch (err) {}
   }
 
@@ -108,7 +120,7 @@ export function createAudio(getSettings) {
   async function playVoice(id, onStart, preview = false) {
     stopVoice()
     const { voice, voiceLanguage: language } = getSettings()
-    if (!voice || document.hidden) return
+    if (muted || !voice || document.hidden) return
     if (nativeVoice) {
       const request = voiceRequest
       const clipLanguage = voiceLanguageFor(id, language)
@@ -184,8 +196,8 @@ export function createAudio(getSettings) {
     var s = getSettings()
     var out = {}
     Object.keys(soundBuffers).forEach(function (k) { out[k] = !!soundBuffers[k] })
-    return { loaded: out, ctx: audioCtx ? audioCtx.state : null, enabled: s.sound, volume: s.volume }
+    return { loaded: out, ctx: audioCtx ? audioCtx.state : null, enabled: s.sound && !muted, muted, volume: s.volume }
   }
 
-  return { ensure: audioEnsure, loadSounds, playSound, playVoice, stopVoice, stopPreview, setVoiceVolume, getVoiceState, getState }
+  return { ensure: audioEnsure, loadSounds, playSound, playVoice, stopVoice, stopPreview, setVoiceVolume, setMuted, getVoiceState, getState }
 }

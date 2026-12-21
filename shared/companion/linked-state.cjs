@@ -21,6 +21,7 @@ function createLinkedState({ now = Date.now } = {}) {
     s.activitySeq++
     if (kind === 'start') {
       if (!s.active) { state.turnStartSeq++; s.turnStartSeq++ }
+      s.waiting = false
       s.active = true; s.mode = 'thinking'; s.turnTokens = 0
     } else if (kind === 'end') {
       s.active = false; s.mode = 'idle'
@@ -42,6 +43,7 @@ function createLinkedState({ now = Date.now } = {}) {
       state.tools[result]++
       s.tools[result]++
     } else if (kind === 'question' || kind === 'answer') {
+      s.waiting = kind === 'question'
       state.userInput = { seq: state.userInput.seq + 1, scene: kind }
       s.userInput = { seq: s.userInput.seq + 1, scene: kind }
     } else if (kind === 'usage' && Number.isSafeInteger(data.total) && data.total >= 0) {
@@ -72,7 +74,7 @@ function createLinkedState({ now = Date.now } = {}) {
     return structuredClone({ ...state,
       work: work(selected),
       closureCompanion: { quota: [], tokenUsage: usage(selected) },
-      conversations: all.map(s => ({ id: s.id, lastActivityAt: s.at, activitySeq: s.activitySeq, work: work(s),
+      conversations: all.map(s => ({ id: s.id, lastActivityAt: s.at, activitySeq: s.activitySeq, work: work(s), waiting: s.waiting,
         tools: s.tools, errors: s.errors, userInput: s.userInput, turnStartSeq: s.turnStartSeq, turnEnd: s.turnEnd,
         closureCompanion: { tokenUsage: usage(s) } })),
     })

@@ -61,9 +61,48 @@ pub fn command(path: &Path) -> Command {
 pub fn supervise(args: &[std::ffi::OsString]) -> io::Result<i32> {
     let exe = std::env::current_exe()?;
     supervise_with(
-        || command(&exe).arg("--worker").args(args).status(),
+        || run_worker(&exe, command(&exe).arg("--worker").args(args), show_error),
         Duration::from_millis(500),
     )
+}
+
+// An update is an intentional restart. It must not consume the crash retry budget.
+pub(crate) fn run_worker(
+    exe: &Path,
+    worker: &mut Command,
+    mut notify: impl FnMut(&str),
+) -> io::Result<process::ExitStatus> {
+    let mut upgrade = None;
+    loop {
+        let started = Instant::now();
+        let mut child = match worker.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                let Some(pid) = upgrade.take() else {
+                    return Err(error);
+                };
+                crate::update::rollback(exe, pid)?;
+                notify("新版无法启动，已恢复旧版桌宠。");
+                continue;
+            }
+        };
+        let pid = child.id();
+        let status = child.wait()?;
+        drop(child);
+        if status.code() == Some(crate::update::RESTART) && crate::update::has_backup(exe, pid) {
+            upgrade = Some(pid);
+            continue;
+        }
+        if let Some(pid) = upgrade {
+            if !status.success() && started.elapsed() < Duration::from_secs(35) {
+                crate::update::rollback(exe, pid)?;
+                notify("新版启动异常，已恢复旧版桌宠。");
+                upgrade = None;
+                continue;
+            }
+        }
+        return Ok(status);
+    }
 }
 
 pub(crate) fn supervise_with(

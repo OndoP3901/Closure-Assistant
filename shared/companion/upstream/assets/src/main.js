@@ -32,6 +32,7 @@ import { LOOP_RANGES, LOOP_MODES, THINK_NOD_MIN_MS, THINK_NOD_MAX_MS, HAPPY_CHAN
 import { createAudio } from './audio.js'
 import { createLayout } from './ui/layout.js'
 import { createPanel } from './ui/panel.js'
+import { createAgentPanel } from './ui/agent-panel.js'
 import { createBubble } from './ui/bubble.js'
 import { createSticker } from './ui/sticker.js'
 import { createDrag } from './input/drag.js'
@@ -50,6 +51,10 @@ import { createState } from './io/state.js'
 
   // ————————————————————— DOM —————————————————————
   var host = document.createElement('div')
+  const shortcuts = window.closureCompanion?.shortcuts
+  let hidden = sessionStorage.getItem('closure-hidden') === '1'
+  let temporaryOverlay = false
+  let muted = sessionStorage.getItem('closure-muted') === '1'
   host.id = 'dsh-closure-pet'
   host.style.cssText = [
     'position:fixed', 'left:0', 'top:0',
@@ -152,6 +157,7 @@ import { createState } from './io/state.js'
   var hitMask = null
 
   function hitTest(clientX, clientY) {
+    if (hidden || temporaryOverlay) return false
     if (!hitMask) hitMask = buildHitMask()
     var rect = canvas.getBoundingClientRect()
     if (!rect.width || !rect.height) return false
@@ -274,13 +280,13 @@ import { createState } from './io/state.js'
   }
 
   function start() {
-    resume()
+    updateVisibility()
     host.style.opacity = '1'
     window.__dshClosurePet.phase = 'running'
   }
 
   function resume() {
-    if (!pet.raf && !document.hidden) pet.raf = requestAnimationFrame(frame)
+    if (!pet.raf && !document.hidden && !hidden && !temporaryOverlay) pet.raf = requestAnimationFrame(frame)
   }
 
   function stop() {
@@ -301,6 +307,7 @@ import { createState } from './io/state.js'
     try { if (bubbleApi) bubbleApi.dispose() } catch (err) {}
     try { if (stickerApi) stickerApi.dispose() } catch (err) {}
     try { if (panelUi) panelUi.dispose() } catch (err) {}
+    agentPanel?.dispose()
     try { window.removeEventListener('resize', onResize) } catch (err) {}
     try { document.removeEventListener('visibilitychange', onVisibility) } catch (err) {}
     if (host && host.parentNode) host.parentNode.removeChild(host)
@@ -311,10 +318,11 @@ import { createState } from './io/state.js'
   // ————————————————————— 设置面板 —————————————————————
   // 实现在 ui/panel.js；实例在模块末尾（组合阶段）创建，这里先放薄委托。
   var panelUi = null
-  function openPanel() { if (panelUi) panelUi.open() }
-  function closePanel() { if (panelUi) panelUi.close() }
-  function panelIsOpen() { return panelUi ? panelUi.isOpen() : false }
-  function insidePanel(target) { return panelUi ? panelUi.contains(target) : false }
+  const agentPanel = createAgentPanel({ host, shortcuts, onClose: syncOverlay })
+  function openPanel() { agentPanel.close(); panelUi?.open() }
+  function closePanel() { agentPanel.close(); panelUi?.close() }
+  function panelIsOpen() { return agentPanel.isOpen() || panelUi?.isOpen() }
+  function insidePanel(target) { return agentPanel.contains(target) || panelUi?.contains(target) }
 
   // ————————————————————— 交互：点击 / 拖拽 / 右键 —————————————————————
   // 实现在 input/drag.js；监听在组合阶段注册。
@@ -327,6 +335,8 @@ import { createState } from './io/state.js'
     clearTimeout(resizeTimer)
     resizeTimer = setTimeout(function () {
       layout(); repositionForAnchor()
+      agentPanel.position()
+      panelUi?.position()
       if (bubbleApi?.isShown()) refreshBubble()
     }, 200)
   }
@@ -365,6 +375,7 @@ import { createState } from './io/state.js'
   // ————————————————————— 音效 —————————————————————
   // 实现在 audio.js（工厂）；解构方法，保持调用点不变。
   var audio = createAudio(function () { return settings })
+  if (muted) audio.setMuted(true)
   var audioEnsure = audio.ensure
   var loadSounds = audio.loadSounds
   var playSound = audio.playSound
@@ -375,6 +386,71 @@ import { createState } from './io/state.js'
   function showBubble(eventText, eventMs) { if (bubbleApi) bubbleApi.show(eventText, eventMs) }
   function refreshBubble() { if (bubbleApi) bubbleApi.refresh() }
   function hideBubble() { if (bubbleApi) bubbleApi.hide() }
+
+  function updateVisibility() {
+    const invisible = hidden || temporaryOverlay
+    host.style.visibility = invisible ? 'hidden' : ''
+    if (invisible) {
+      dragApi?.cancelDrag()
+      stickerApi?.dispose()
+      stop()
+    } else resume()
+  }
+
+  function syncOverlay() {
+    if (!temporaryOverlay) return
+    // Switching between the panel and quota closes one before opening the other.
+    queueMicrotask(() => {
+      if (!temporaryOverlay || panelIsOpen()) return
+      temporaryOverlay = false
+      shortcuts?.overlay(false, false)
+      updateVisibility()
+    })
+  }
+
+  function shortcut({ action, chord }) {
+    if (chord && panelUi.capture(chord)) return
+    if (action === 'visibility' || action === 'reveal') {
+      const visible = action === 'reveal' || hidden || temporaryOverlay || document.hidden
+      hidden = !visible
+      sessionStorage.setItem('closure-hidden', hidden ? '1' : '0')
+      temporaryOverlay = false
+      closePanel()
+      hideBubble()
+      updateVisibility()
+      shortcuts?.overlay(false, visible)
+    } else if (action === 'mute') {
+      muted = !muted
+      sessionStorage.setItem('closure-muted', muted ? '1' : '0')
+      audio.setMuted(muted)
+      panelUi.syncMute()
+      if (!hidden && !temporaryOverlay && !document.hidden && !panelIsOpen() && !bubbleApi.isShown()) {
+        showBubble(muted ? '已静音' : '已解除静音', 1400)
+      }
+    } else if (action === 'quota' || action === 'settings') {
+      const closing = action === 'quota' ? agentPanel.isOpen() : panelUi.isOpen()
+      const temporary = temporaryOverlay || document.hidden
+      if (closing) closePanel()
+      else if (action === 'quota') {
+        panelUi.close()
+        hideBubble()
+        agentPanel.open(stateApi.getState())
+        if (standalone && !stateApi.getState()) {
+          window.closureCompanion?.getLinkedState().then(state => {
+            if (!stateApi.getState()) agentPanel.update(state)
+          }).catch(console.error)
+        }
+      } else {
+        hideBubble()
+        openPanel()
+      }
+      if (temporary && !closing) {
+        temporaryOverlay = true
+        updateVisibility()
+        shortcuts?.overlay(true, false)
+      }
+    }
+  }
 
   // ————————————————————— 谷价贴画（−50% 扫描线）—————————————————————
   // 实现在 ui/sticker.js；实例在组合阶段创建。
@@ -459,6 +535,8 @@ import { createState } from './io/state.js'
   // ————————————————————— 组合：创建 UI 实例 —————————————————————
   // 此时函数声明已提升、var 别名都已赋值，依赖全部就绪。
   panelUi = createPanel({
+    updates: window.closureCompanion?.updates,
+    shortcuts, shortcut, isMuted: () => muted, onClose: syncOverlay,
     standalone, getRuntimeSettings: window.closureCompanion?.getRuntimeSettings,
     setRuntimeSetting: window.closureCompanion?.setRuntimeSetting,
     launchAgent: window.closureCompanion?.launchAgent,
@@ -475,9 +553,10 @@ import { createState } from './io/state.js'
     },
     stopVoicePreview: audio.stopPreview,
     setVoiceVolume: audio.setVoiceVolume,
-    size: size, pet: pet, resetPosition: resetPosition, preview: director.preview,
+    host, resetPosition: resetPosition, preview: director.preview,
   })
   bubbleApi = createBubble({
+    isHidden: () => hidden || temporaryOverlay || agentPanel.isOpen(),
     standalone,
     getPetBounds: () => host.getBoundingClientRect(),
     getState: function () { return stateApi ? stateApi.getState() : null }, pet: pet, size: size, settings: settings, audio,
@@ -486,6 +565,7 @@ import { createState } from './io/state.js'
     getState: function () { return stateApi ? stateApi.getState() : null }, pet: pet, size: size, settings: settings,
   })
   stateApi = createState({
+    updateAgents: agentPanel.update,
     layers: layers, playOverlay: playOverlay, syncAnimation: syncAnimation,
     showBubble: showBubble, hideDialogue: bubbleApi.hideDialogue, refreshBubble: refreshBubble, playSound: playSound,
     showDialogue: bubbleApi.showDialogue,
@@ -500,7 +580,7 @@ import { createState } from './io/state.js'
     hitTest: hitTest, pet: pet, host: host, clampPos: clampPos, applyPosition: applyPosition,
     settle: settle, followBubble: bubbleApi.follow, playSegment: playSegment,
     showBubble: bubbleApi.showInteraction, showValleySticker: showValleySticker,
-    showQuota: bubbleApi.showQuota,
+    toggleAgentPanel: () => shortcut({ action: 'quota' }),
     openPanel: openPanel, closePanel: closePanel, panelIsOpen: panelIsOpen, insidePanel: insidePanel,
   })
 
@@ -607,6 +687,10 @@ import { createState } from './io/state.js'
         },
         segments: function () { return [segmentRange(0), segmentRange(1)] },
         openPanel: openPanel,
+        shortcut,
+        notifyUpdate(version) {
+          if (!bubbleApi.isShown() && !panelIsOpen()) showBubble('发现新版 v' + version + '，右键查看更新。', 6000)
+        },
         closePanel: closePanel,
         get settings() { return { mirror: settings.mirror, size: settings.size, bubble: settings.bubble, bubbleFontSize: settings.bubbleFontSize, bubbleScale: settings.bubbleScale, opacity: settings.opacity, sound: settings.sound, volume: settings.volume } },
         get split() { return INTERACT_SPLIT },

@@ -4,60 +4,56 @@ const test = require('node:test')
 const vm = require('node:vm')
 
 const source = fs.readFileSync(require.resolve('../../shared/companion/antigravity-quota.js'), 'utf8')
-const bucket = (window, value) => ({ window, remaining: { case: 'remainingFraction', value } })
-const groups = [
-  { displayName: 'Claude and GPT models', description: 'Models within this group: Claude Sonnet 4.6', buckets: [bucket('5h', 0.25)] },
-  { displayName: 'Gemini Models', description: 'Models within this group: Gemini 4 Hydrogen, Gemini 3.8 Flash', buckets: [bucket('weekly', 0)] },
-]
+const unavailable = { quota: [], accountStatus: 'unavailable' }
+const model = quotaInfo => ({ label: 'Gemini Hydrogen (High)', quotaInfo })
+const ready = quota => ({ quota: [quota], accountStatus: 'ready' })
 
-async function readQuota(label, effort, pools = groups) {
-  const text = { nodeType: 3, textContent: label }
-  const span = effort && { childNodes: [text, { nodeType: 1, textContent: effort }] }
-  const service = { retrieveUserQuotaSummary: async () => {
-    if (pools instanceof Error) throw pools
-    return { response: { groups: pools } }
-  } }
-  const trigger = {
-    textContent: effort ? label + ' ' + effort : label,
-    querySelector: () => span,
-    getClientRects: () => [{}],
-    closest: () => null,
-    __reactFiber$test: { dependencies: { firstContext: { memoizedValue: service } } },
+function selector(selectedModel, { visible = true, focused = true } = {}) {
+  const value = { modelOptions: [model({ remainingFraction: 1 })], selectedModel }
+  return {
+    getClientRects: () => visible ? [{}] : [],
+    closest: () => focused ? null : {},
+    __reactFiber$test: { return: { dependencies: { firstContext: {
+      memoizedValue: {}, next: { memoizedValue: value },
+    } } } },
   }
-  const document = { querySelectorAll: () => [trigger] }
-  return structuredClone(await vm.runInNewContext(source, { document, Node: { TEXT_NODE: 3 } }))
 }
 
-test('Antigravity 2.36 reads the selected model pool when the thinking level has its own label', async () => {
-  const expected = { quota: [{ minutes: 10080, remaining: 0 }], accountStatus: 'ready' }
-  assert.deepEqual(await readQuota('Gemini 4 Hydrogen', 'Extra High'), expected)
-  assert.deepEqual(await readQuota('Gemini 4 Hydrogen', '自定义档位'), expected)
+function read(...nodes) {
+  const document = { querySelectorAll: () => nodes }
+  return structuredClone(vm.runInNewContext(source, { document }))
+}
+
+test('Antigravity 2.42 reads the focused selector and serializes only the percentage and local reset timestamp', () => {
+  const seconds = 4102444800n
+  const selected = model({ remainingFraction: 0.625, resetTime: { seconds, nanos: 0 } })
+  assert.deepEqual(read(
+    selector(model({ remainingFraction: 0.1 }), { visible: false }),
+    selector(model({ remainingFraction: 0.2 }), { focused: false }),
+    selector(selected),
+  ), ready({ remaining: 62.5, resetsAt: 4102444800000 }))
 })
 
-test('Antigravity keeps flat model labels and leaves unlisted models unavailable', async () => {
-  assert.deepEqual(await readQuota('Claude Sonnet 4.6 (High)'), {
-    quota: [{ minutes: 300, remaining: 25 }], accountStatus: 'ready',
-  })
-  assert.deepEqual(await readQuota('Gemini 4 Hydrogen Mini', 'Extra High'), {
-    quota: [], accountStatus: 'unavailable',
-  })
+test('zero and full quota are valid, absent or expired reset times never imply a period', () => {
+  assert.deepEqual(read(selector(model({ remainingFraction: 0 }))), ready({ remaining: 0 }))
+  assert.deepEqual(read(selector(model({ remainingFraction: 1, resetTime: { seconds: 1n } }))), ready({ remaining: 100 }))
 })
 
-test('an exact quota model name wins when two pool names differ by a thinking level', async () => {
-  const pools = [
-    { displayName: 'Model A', buckets: [bucket('weekly', 0.5)] },
-    { displayName: 'Model A High', buckets: [bucket('5h', 0.75)] },
-  ]
-  assert.deepEqual(await readQuota('Model A High', undefined, pools), {
-    quota: [{ minutes: 300, remaining: 75 }], accountStatus: 'ready',
-  })
-  assert.deepEqual(await readQuota('Model A', 'High', pools), {
-    quota: [{ minutes: 10080, remaining: 50 }], accountStatus: 'ready',
-  })
+test('the committed React tree replaces the old model after a switch', () => {
+  const trigger = selector(model({ remainingFraction: 0.1 }))
+  const next = selector(model({ remainingFraction: 0.75 })).__reactFiber$test
+  const old = trigger.__reactFiber$test
+  old.alternate = next
+  old.return.alternate = next.return
+  old.return.stateNode = { current: next.return }
+  assert.deepEqual(read(trigger), ready({ remaining: 75 }))
 })
 
-test('Antigravity distinguishes denied quota access from a temporary service failure', async () => {
-  const denied = Object.assign(new Error('[internal] PERMISSION_DENIED (code 403): private details'), { code: 13 })
-  assert.deepEqual(await readQuota('Model', null, denied), { quota: [], accountStatus: 'forbidden' })
-  assert.deepEqual(await readQuota('Model', null, new Error('timeout')), { quota: [], accountStatus: 'unavailable' })
+test('missing or invalid selected quota never borrows another model’s balance', () => {
+  assert.deepEqual(read(), unavailable)
+  assert.deepEqual(read(selector(null)), unavailable)
+  assert.deepEqual(read(selector(model(undefined))), unavailable)
+  for (const remainingFraction of [undefined, null, '0.5', -1, 1.1, Infinity, NaN]) {
+    assert.deepEqual(read(selector(model({ remainingFraction }))), unavailable)
+  }
 })

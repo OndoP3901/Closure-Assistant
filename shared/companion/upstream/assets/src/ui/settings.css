@@ -1,0 +1,214 @@
+#dsh-closure-pet-settings {
+  --control: #1c1e32;
+  --outline: #404361;
+  --muted: #909ab9;
+}
+#dsh-closure-pet-settings .rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0;
+}
+.settings-column {
+  min-width: 0;
+  padding: 0 17px 10px;
+}
+.settings-column + .settings-column { border-left: 1px solid var(--line) }
+.settings-group + .settings-group {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+}
+.settings-group h3, .settings-group .setting, .integration, .theme-toggle,
+.settings-group .slider {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.settings-group h3 {
+  margin: 0;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-group h3 svg { color: var(--accent); width: 17px; height: 17px }
+.settings-group .theme-toggle {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--quiet);
+  cursor: pointer;
+}
+.settings-group .setting {
+  justify-content: space-between;
+  min-height: 34px;
+  color: #d6daed;
+}
+.integration { min-height: 52px; gap: 10px }
+.integration + .integration { border-top: 1px solid #ffffff0e }
+.agent-name {
+  display: grid;
+  margin-right: auto;
+  gap: 1px;
+  font-size: 14px;
+}
+.connection {
+  color: var(--muted);
+  font-size: 11px;
+}
+.connection::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 5px 2px 1px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.connection.connected { color: #54e6bc }
+.connection.connected::before { box-shadow: 0 0 0 2px #52e0bc26 }
+.settings-group [role=status] {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--quiet);
+}
+.settings-group .runtime-status[role=status] {
+  color: #ffb8c9;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.settings-group :is(input, button):disabled { opacity: 0.55; cursor: default }
+.settings-group input[type=checkbox] {
+  appearance: none;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: #35384e;
+  cursor: pointer;
+}
+.settings-group input[type=checkbox]::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #bec4d8;
+}
+.settings-group input[type=checkbox]:checked { background: #8d74f5 }
+.settings-group input[type=checkbox]:checked::before {
+  background: white;
+  margin-left: auto;
+}
+.settings-group input[type=checkbox]:enabled:hover { box-shadow: 0 0 0 2px #ae99ff40 }
+.settings-group input[type=range] {
+  margin: 0;
+  width: 122px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.settings-group .slider span {
+  min-width: 46px;
+  text-align: right;
+  color: #eef0ff;
+  font: 13px Consolas, monospace;
+}
+.settings-group button, #dsh-closure-pet-settings footer button {
+  justify-content: center;
+  padding: 5px 10px;
+  color: #dce1f6;
+  border: 1px solid var(--outline);
+  background: var(--control);
+}
+.settings-group button:enabled:hover, #dsh-closure-pet-settings footer button:hover {
+  background: #2b2b4b;
+  border-color: #8074be;
+}
+.settings-group .switch button {
+  padding: 4px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--quiet);
+}
+.settings-group button[aria-pressed=true], .settings-group button[aria-pressed=true]:hover {
+  color: var(--pink);
+  background: #2a263f;
+  border-color: #ab609d;
+}
+.settings-group .switch[aria-label="配音语言"] button { padding-inline: 6px }
+#dsh-closure-pet-settings :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.settings-group details { margin-top: 4px }
+.settings-group summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  color: #d5ccff;
+  cursor: pointer;
+  font-weight: 600;
+}
+.settings-group summary::after {
+  content: "";
+  margin: 0 5px 3px auto;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.settings-group summary:hover, .settings-group details[open] > summary { color: var(--pink) }
+.settings-group details[open] > summary::after { transform: rotate(225deg); margin-bottom: -3px }
+.settings-group .preview-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.settings-group :is(ol, ul) {
+  scrollbar-width: thin;
+  scrollbar-color: #595677 transparent;
+}
+.settings-group .shortcut-row {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  margin: 5px 0;
+  font-size: 12px;
+}
+.settings-group .shortcut-row button { padding-inline: 6px; overflow-wrap: anywhere }
+.settings-group .shortcut-row button:first-of-type { font-family: Consolas, monospace }
+#dsh-closure-pet-settings footer { min-height: 54px; gap: 8px }
+#dsh-closure-pet-settings footer button.quit {
+  color: #ff9db7;
+  border-color: transparent;
+  background: transparent;
+  margin-left: -10px;
+}
+#dsh-closure-pet-settings footer button.quit:hover { background: #ff70b615 }
+#dsh-closure-pet-settings footer button.reset { margin-left: auto }
+#dsh-closure-pet-settings footer button:last-child,
+.settings-group .integration button {
+  color: #e9e5ff;
+  background: #322e59;
+  border-color: #635896;
+  padding-inline: 15px;
+}
+#dsh-closure-pet-settings footer button:last-child:hover,
+.settings-group .integration button:enabled:hover { background: #4b4283 }
+@media (max-width: 639px) {
+  #dsh-closure-pet-settings .rows { grid-template-columns: minmax(0, 1fr) }
+  .settings-column + .settings-column { border-left: 0; border-top: 1px solid var(--line) }
+}
+@media (max-width: 355px) {
+  .settings-column { padding-inline: 10px }
+  #dsh-closure-pet-settings header, #dsh-closure-pet-settings footer { padding-inline: 10px; gap: 4px }
+  .settings-group .switch[aria-label="配音语言"] button { padding-inline: 4px }
+  .settings-group .setting { flex-wrap: wrap }
+}
+@media (forced-colors: active) {
+  .settings-group input[type=checkbox] { appearance: auto }
+  .settings-group input[type=checkbox]::before { content: none }
+  .settings-group button[aria-pressed=true] { outline: 2px solid Highlight }
+}
