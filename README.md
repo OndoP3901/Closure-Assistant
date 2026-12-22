@@ -8,6 +8,8 @@
 
 [快速上手](#快速上手) · [全局快捷键](#全局快捷键) · [连接你的工具](#连接你的工具) · [Agent 监控](#agent-监控) · [检查更新](#检查更新) · [深色主题](#深色主题) · [排查启动问题](#排查启动问题) · [开发指南](#开发指南)
 
+> Apple Silicon 用户可试用 [macOS 实验版](macos/README.md)，需从源码构建。以下快速上手步骤适用于 Windows。
+
 ## 快速上手
 
 支持 64 位 Windows 10 和 Windows 11。启动桌宠需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)。如需联动客户端，请再安装 [Node.js 22 或更新版本](https://nodejs.org/zh-cn/download)。
