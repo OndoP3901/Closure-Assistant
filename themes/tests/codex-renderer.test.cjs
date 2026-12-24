@@ -57,6 +57,10 @@ test('Codex observer exports only local task metadata and account limits', async
   assert.equal(observer.snapshot(state.instance, 5, false).quota, undefined)
   notice('account/rateLimits/updated', { rateLimits: { limitId: 'codex', primary: null, secondary: null } })
   assert.equal(observer.snapshot(state.instance, 5, true).quota.rateLimits.primary.usedPercent, 20)
+  notice('thread/name/updated', { threadId: 'thread-a', threadName: '单元测试', preview: 'private' })
+  const renamed = observer.snapshot(state.instance, 5, false).events
+  assert.equal(renamed[0].title, '单元测试')
+  assert.doesNotMatch(JSON.stringify(renamed), /private/)
   notice('account/updated', {})
   const switched = observer.snapshot(state.instance, 5, true)
   assert.equal(switched.accountGeneration, 1)

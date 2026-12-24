@@ -266,7 +266,6 @@ impl WorkBuddy {
                 match event["kind"].as_str() {
                     Some("start") if !state.active => {
                         state.begin(true);
-                        state.turn_tokens = Some(0);
                     }
                     Some("end") => {
                         let terminal = match data["kind"].as_str() {
@@ -295,19 +294,13 @@ impl WorkBuddy {
                     Some("tool") => state.tool(data["failed"] == true),
                     Some("question") => state.input("question"),
                     Some("answer") => state.input("answer"),
-                    Some("usage") => {
-                        if let Some(total) = data["total"].as_u64() {
-                            state.total = Some(state.total.unwrap_or(0).saturating_add(total));
-                            state.turn_tokens =
-                                Some(state.turn_tokens.unwrap_or(0).saturating_add(total));
-                        }
-                    }
                     _ => {}
                 }
             }
         }
         // The event ring is bounded. Reconcile the latest native state even
         // when an end event was evicted or a final output chunk arrived late.
+        let mut conversations = Vec::new();
         for row in rows {
             let Some(id) = row["id"].as_str() else {
                 continue;
@@ -316,6 +309,9 @@ impl WorkBuddy {
                 continue;
             }
             let state = self.sessions.entry(id.into()).or_default();
+            if let Some(title) = row["title"].as_str() {
+                state.title = title.into();
+            }
             state.at = state
                 .at
                 .max(row["lastActivityAt"].as_u64().unwrap_or(0).min(timestamp));
@@ -329,18 +325,35 @@ impl WorkBuddy {
                     }
                 }
             }
+            // Native request totals are absolute. A late response or a repeated
+            // poll must not add the last turn again or trigger a second alert.
+            let mut conversation = state.snapshot(id, timestamp);
+            let usage = &row["usage"];
+            let total = usage["total"].as_u64();
+            let turn = usage["turn"].as_u64().filter(|_| !state.active);
+            if total.is_some() || turn.is_some() {
+                conversation["closureCompanion"]["tokenUsage"] = json!({
+                    "total": total, "turn": turn, "baseline": usage["baseline"] == true
+                });
+            }
+            if !state.active
+                && conversation["taskEnded"] != true
+                && matches!(
+                    row["endKind"].as_str(),
+                    Some("completed" | "error" | "interrupted")
+                )
+            {
+                conversation["taskEnded"] = json!(true);
+                conversation["turnEnd"]["kind"] = row["endKind"].clone();
+            }
+            conversations.push(conversation);
         }
         self.sequence = sequence;
         Some(Host {
             instance: self.instance.clone(),
             connected: true,
             account: credits(&snapshot["billing"]),
-            conversations: Some(
-                self.sessions
-                    .iter()
-                    .map(|(id, state)| state.snapshot(id, timestamp))
-                    .collect(),
-            ),
+            conversations: Some(conversations),
         })
     }
 }
@@ -420,6 +433,96 @@ mod tests {
         assert_eq!(resumed["work"]["active"], true);
         assert_eq!(resumed["turnStartSeq"], 0);
         assert_eq!(resumed["lastActivityAt"], 3000);
+    }
+
+    #[test]
+    fn monitor_tracks_title_and_status_across_workbuddy_turns() {
+        let mut adapter = WorkBuddy::default();
+        let mut poll = |seq, title: &str, state: &str, kind: &str, data: Value| {
+            let snapshot = json!({"instance":"test","sequence":seq,
+                "sessions":[{"id":"chat","state":state,"title":title}],
+                "events":[{"id":"chat","seq":seq,"kind":kind,"data":data}]});
+            let hub = crate::linked::Hub::default();
+            hub.set(2, adapter.update(&snapshot, 10).unwrap());
+            let state = hub.snapshot(crate::settings::Settings {
+                workbuddy_linked: true,
+                ..Default::default()
+            });
+            state["closureCompanion"]["agents"][0]["tasks"][0].clone()
+        };
+        assert!(poll(0, "任务", "idle", "", json!({})).is_null());
+        assert_eq!(
+            poll(1, "任务", "working", "start", json!({}))["task"],
+            "thinking"
+        );
+        assert_eq!(
+            poll(2, "任务", "working", "mode", json!({"mode":"outputting"}))["task"],
+            "outputting"
+        );
+        let question = poll(3, "新标题", "pending", "question", json!({}));
+        assert_eq!(question["task"], "waiting");
+        assert_eq!(question["title"], "新标题");
+        assert_ne!(
+            poll(4, "新标题", "working", "answer", json!({}))["task"],
+            "waiting"
+        );
+        assert_eq!(
+            poll(5, "新标题", "idle", "end", json!({"kind":"completed"}))["task"],
+            "completed"
+        );
+        assert_eq!(
+            poll(6, "新标题", "working", "start", json!({}))["task"],
+            "thinking"
+        );
+        assert_eq!(
+            poll(7, "新标题", "failed", "end", json!({"kind":"error"}))["task"],
+            "error"
+        );
+    }
+
+    #[test]
+    fn workbuddy_restores_and_reconciles_absolute_usage_without_extra_alerts() {
+        let mut adapter = WorkBuddy::default();
+        let hub = crate::linked::Hub::default();
+        let mut poll = |seq, state, events: Value, usage: Value| {
+            let snapshot = json!({"instance":"renderer","sequence":seq,"events":events,
+                "sessions":[{"id":"main","state":state,"endKind":"completed","usage":usage}]});
+            hub.set(2, adapter.update(&snapshot, 10).unwrap());
+            let state = hub.snapshot(crate::settings::Settings {
+                workbuddy_linked: true,
+                ..Default::default()
+            });
+            (
+                state["closureCompanion"]["agents"][0]["tasks"][0].clone(),
+                state["turnEnd"]["seq"].clone(),
+            )
+        };
+        let baseline = json!({"turn":36958,"total":36958,"baseline":true});
+        let (restored, count) = poll(0, "idle", json!([]), baseline.clone());
+        assert_eq!(restored["task"], "completed");
+        assert_eq!(restored["tokenUsage"], baseline);
+        assert_eq!(count, 0);
+        let (active, _) = poll(
+            1,
+            "working",
+            json!([{"id":"main","seq":1,"kind":"start"}]),
+            baseline,
+        );
+        assert!(active["tokenUsage"]["turn"].is_null());
+        let (_, count) = poll(
+            2,
+            "idle",
+            json!([{"id":"main","seq":2,"kind":"end","data":{"kind":"completed"}}]),
+            Value::Null,
+        );
+        assert_eq!(count, 1);
+        for _ in 0..2 {
+            let (task, count) = poll(2, "idle", json!([]), json!({"turn":42,"total":37000}));
+            assert_eq!(task["tokenUsage"]["total"], 37000);
+            assert_eq!(task["tokenUsage"]["turn"], 42);
+            assert_eq!(task["task"], "completed");
+            assert_eq!(count, 1);
+        }
     }
 
     #[test]

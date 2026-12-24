@@ -17,7 +17,7 @@ export async function smoke(pet, parameters, untouchedAtLoad) {
     check((await invoke('set_runtime_setting', { key, enabled: saved[key] })).ok, 'Runtime toggle did not restore: ' + key)
   }
   const state = await invoke('linked_state')
-  check(state.closureCompanion.agents?.length === 4 && Array.isArray(state.closureCompanion.accounts) && state.turnEnd.seq === 0, 'Missing integration state')
+  check(state.closureCompanion.agents?.length === ['codex', 'dsh', 'workbuddy', 'antigravity'].filter(a => saved[a + 'Linked']).length && Array.isArray(state.closureCompanion.accounts) && state.turnEnd.seq === 0, 'Missing integration state')
   check(pet.debug.mode === (parameters.has('canvas') ? 'canvas' : 'gl'), 'Incorrect renderer')
   const frames = pet.debug.frames
   await sleep(300)
@@ -74,7 +74,7 @@ export async function smoke(pet, parameters, untouchedAtLoad) {
   const preview = document.createElement('div')
   let approved
   const updates = createUpdates({
-    status: async () => ({current:'1.2.0', state:{package:{version:'1.3.0', size:123456, notes:'<b>更新说明</b>'}}}),
+    status: async () => ({current:'1.3.0', state:{package:{version:'1.4.0', size:123456, notes:'<b>更新说明</b>'}}}),
     install: async version => { approved = version },
   }, preview, (label, handler) => {
     const button = document.createElement('button')
@@ -83,10 +83,10 @@ export async function smoke(pet, parameters, untouchedAtLoad) {
     return button
   }, () => {})
   await updates.refresh()
-  check(!approved && preview.textContent.includes('v1.3.0') && preview.textContent.includes('<b>更新说明</b>') && !preview.querySelector('b'),
+  check(!approved && preview.textContent.includes('v1.4.0') && preview.textContent.includes('<b>更新说明</b>') && !preview.querySelector('b'),
     'Update offer installed without confirmation or rendered HTML')
   preview.querySelector('details button').click()
-  check(approved === '1.3.0', 'Update confirmation did not use the displayed version')
+  check(approved === '1.4.0', 'Update confirmation did not use the displayed version')
   check(panel.textContent.includes('快捷键设置'), 'Missing shortcuts menu')
   const keys = panel.querySelector('[aria-label="录入Agent 监控"]')
   const details = keys.closest('details')
@@ -142,6 +142,9 @@ export async function smoke(pet, parameters, untouchedAtLoad) {
       await sleep(25)
     }
     check(updated[key], 'Launch did not enable linkage for ' + name)
+    const linked = (await invoke('linked_state')).closureCompanion.agents
+    check(linked.some(item => item.host === agent) && linked.every(item => updated[item.host + 'Linked']),
+      'Native monitor did not respect linkage settings')
     check((await invoke('set_runtime_setting', { key, enabled: saved[key] })).ok, 'Could not restore ' + name)
   }
   check(getComputedStyle(panel).fontFamily === getComputedStyle(monitor).fontFamily &&
@@ -156,7 +159,11 @@ export async function smoke(pet, parameters, untouchedAtLoad) {
     closureCompanion: {
       ...state.closureCompanion,
       agents: [{
-        task: 'thinking', tokenUsage: { turn: 0, total: 4500 },
+        tasks: [
+          { id: 'code', title: '编写单元测试', task: 'thinking', tokenUsage: { turn: 0, total: 4500 } },
+          { id: 'done', title: '修复布局问题', task: 'completed', tokenUsage: { total: 99 } },
+          { id: 'ask', title: '重构登录模块', task: 'waiting', tokenUsage: { turn: 15, total: 2700 } },
+        ],
         host: 'codex', name: 'Codex', connected: true, source: 'official',
         quota: [
           { minutes: 300, remaining: 76.5, resetsAt: new Date(2099, 11, 21, 9, 7).getTime() },
@@ -164,15 +171,15 @@ export async function smoke(pet, parameters, untouchedAtLoad) {
         ],
         credits: { balance: '42' },
       }, {
-        task: 'waiting', host: 'workbuddy', name: 'WorkBuddy', connected: true, accountStatus: 'ready', credits: {balance:'0'},
+        tasks: [{ id: 'docs', title: '整理项目文档', task: 'thinking' }], host: 'workbuddy', name: 'WorkBuddy', connected: true, accountStatus: 'ready', credits: {balance:'0'},
       }, {
         task: 'idle', host: 'antigravity', name: 'Antigravity', connected: true, accountStatus: 'ready',
         quota: [{ remaining: 60, resetsAt: new Date(2099, 11, 28, 8, 5).getTime() }],
 
       }, {
-        host: 'dsh', name: 'DSH', connected: true, task: 'outputting',
+        host: 'dsh', name: 'DSH', connected: true,
         wallets: [{ currency: 'CNY', balance: '18.62' }], bonusWallets: [{ currency: 'CNY', balance: '2.40' }],
-        tokenUsage: { total: 5, turn: null, scope: 'observed' },
+        tasks: [{ id: '12345678', task: 'outputting', tokenUsage: { total: 5, turn: null, scope: 'observed' } }],
       }],
     },
   })
@@ -223,18 +230,56 @@ export async function smoke(pet, parameters, untouchedAtLoad) {
   const [absolute, relative] = monitor.querySelectorAll('.switch button')
   const priorMode = relative.getAttribute('aria-pressed') === 'true'
   absolute.click()
-  check(row('codex').includes('思考中76.5%5小时剩余12/2109:07重置42%7天剩余12/2617:30重置ChatGPT积分42'),
+  check(row('codex').includes('76.5%5小时额度12/2109:07重置42%每周额度12/2617:30重置ChatGPT积分42'),
     'Reset times are missing or paired with the wrong quota')
-  check(row('antigravity').includes('空闲60%当前模型剩余12/2808:05重置') && row('antigravity').includes('未上报'),
-    'Antigravity quota or usage is incorrect')
-  check(row('workbuddy').includes('等待回答可用积分0'), 'Missing zero credits or pending question')
-  check(row('codex').includes('本轮Token0对话Token4,500') && row('dsh').includes('输出中钱包余额¥21.02')
-    && row('dsh').includes('联动累计Token5') && !row('dsh').includes('本轮Token'), 'Wrong usage or wallet assigned to agent')
+  check(row('antigravity').includes('空闲60%当前模型额度12/2808:05重置'), 'Incorrect Antigravity quota')
+  check(row('workbuddy').includes('可用积分0') && row('workbuddy').includes('未上报'), 'Missing zero credits or usage status')
+  const codexRow = () => monitor.querySelector('[data-agent="codex"]')
+  const cards = () => [...codexRow().querySelectorAll('.task')]
+  check(cards().length === 3 && cards()[0].textContent.includes('重构登录模块等待回答') &&
+    cards()[0].classList.contains('wait'), 'Question did not take priority')
+  check(!monitor.querySelector('.task button, .task a'), 'Task rows should have no actions')
+  check(cards()[1].querySelector('.tokens').title === '本轮 Token 0 · 对话 Token 4,500' &&
+    row('dsh').includes('钱包余额¥21.02') && row('dsh').includes('会话·12345678输出中5tok联动累计'),
+    'Wrong usage or wallet assigned to conversation')
+  check([...monitor.querySelectorAll('.overview b')].map(b => b.textContent).join() === '1,3,1', 'Task summary is wrong')
+  codexRow().querySelector('.identity').click()
+  check(!cards().length && row('codex').includes('等待回答'), 'Collapse hid the pending indicator')
+  monitor.querySelector('.overview .waiting').click()
+  check(cards().length === 1 && monitor.querySelectorAll('article').length === 1, 'Wrong filtered tasks')
+  monitor.querySelector('.filter > button').click()
+  monitor.querySelector('.choices button').click()
+  check(cards().length === 3 && monitor.querySelectorAll('article').length === 4, 'All tasks filter failed')
   relative.click()
   check([...monitor.querySelectorAll('time')].every(time => time.textContent.includes('后重置')), 'Countdown failed')
   if (!priorMode) absolute.click()
   const agents = Array.from({ length: 12 }, (_, i) => ({ name: 'Agent ' + i, host: 'test' + i, connected: true, task: 'idle' }))
   const inject = agents => pet.applyState({ ...state, closureCompanion: { agents } })
+  // Exercise every client's row through the same lifecycle with independent
+  // titles and totals. Reuse the conversation ID to catch cross-host mixups.
+  const clients = ['codex', 'workbuddy', 'dsh', 'antigravity']
+  const phases = [
+    ['thinking', '思考中'], ['outputting', '输出中'], ['waiting', '等待回答'],
+    ['thinking', '思考中'], ['completed', '已完成'], ['error', '任务失败'], ['interrupted', '已中断'],
+  ]
+  for (const [step, [task, label]] of phases.entries()) {
+    const sample = clients.map((host, i) => ({
+      host, name: host, connected: true, enabled: true, instance: 'smoke',
+      tasks: [{ id: 'shared', title: host + (step < 2 ? ' 初始会话' : ' 已改名的会话'), task,
+        tokenUsage: { turn: step, total: 1000 * (i + 1) + step, scope: 'conversation' } }],
+    }))
+    inject(sample)
+    for (const { host, tasks: [expected] } of sample) {
+      const card = monitor.querySelector('[data-agent="' + host + '"] .task')
+      const tokens = card?.querySelector('.tokens')
+      check(card?.querySelector('.task-name').textContent === expected.title &&
+        card.querySelector('.state').textContent === label &&
+        card.classList.contains('wait') === (task === 'waiting') &&
+        tokens.title === '本轮 Token ' + step + ' · 对话 Token ' + expected.tokenUsage.total.toLocaleString('zh-CN') &&
+        tokens.textContent !== '未上报' && !card.querySelector('button, a'),
+        host + ' monitor row did not match ' + task)
+    }
+  }
   inject(agents)
   const rows = monitor.querySelector('.rows')
   check(rows.children.length === agents.length && rows.scrollHeight > rows.clientHeight && monitor.getBoundingClientRect().bottom <= innerHeight,
@@ -242,9 +287,26 @@ export async function smoke(pet, parameters, untouchedAtLoad) {
   rows.scrollTop = 100
   inject([{ ...agents[0], task: 'error' }, ...agents.slice(1)])
   check(rows.scrollTop === 100 && row('test0').includes('任务失败'), 'Live update lost scroll position')
-  inject([{ host: 'codex', enabled: false }, { host: 'dsh', enabled: true, connected: false }])
-  check(row('codex').includes('未开启联动') && row('dsh').includes('未连接') && !monitor.textContent.includes('4,500'),
-    'Monitor kept stale data')
+  const offline = { host: 'dsh', name: 'DSH', enabled: true, connected: false,
+    tasks: [{ id: 'pending', task: 'waiting', tokenUsage: { total: 600 } }] }
+  const online = { ...offline, connected: true }
+  const count = () => monitor.querySelector('.count').textContent
+  inject([online, agents[0]])
+  check(row('dsh').includes('等待回答') && count() === '2 / 2 已连接', 'Connected client missing')
+  inject([offline, agents[0], { host: 'codex', enabled: false, connected: true }])
+  check(rows.children.length === 1 && rows.firstElementChild.dataset.agent === 'test0' &&
+    count() === '1 / 1 已连接' && monitor.querySelector('.waiting b').textContent === '0' &&
+    monitor.querySelector('.today b').textContent === '—', 'Offline client remained in monitor or totals')
+  inject([offline])
+  check(!rows.querySelector('article') && rows.textContent.includes('暂无已连接') &&
+    monitor.querySelector('.overview').hidden && count() === '0 / 0 已连接', 'Missing disconnected state')
+  inject([online])
+  check(row('dsh').includes('等待回答') && !monitor.querySelector('.overview').hidden &&
+    count() === '1 / 1 已连接', 'Client did not return after reconnecting')
+  inject([{ host: 'codex', enabled: false, connected: true, tasks: [{ task: 'waiting' }] }])
+  check(!rows.querySelector('article') && rows.textContent.includes('尚未开启联动') &&
+    monitor.querySelector('.overview').hidden && monitor.querySelector('.today b').textContent === '—',
+    'Missing empty monitor state')
   pet.applyState(state)
   trigger('quota')
   check(monitor.hidden, 'Second shortcut did not dismiss monitor')

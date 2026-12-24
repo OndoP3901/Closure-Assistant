@@ -1,78 +1,122 @@
-#closure-agents .empty { text-align: center; padding: 38px 0; color: var(--quiet) }
-#closure-agents article {
-  display: grid;
-  grid-template-columns: 28% 1fr 21%;
-  gap: 13px;
-  min-height: 99px;
-  padding: 15px 0;
-  align-items: center;
-  overflow-wrap: anywhere;
+#closure-agents {
+  width: min(652px, 100vw - 16px);
+  border-color: #5d5e86;
+  box-shadow: 0 18px 45px #04031390;
 }
-#closure-agents article + article { border-top: 1px solid var(--line) }
-#closure-agents .identity {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 5px 10px;
-  font-size: 15px;
+#closure-agents header { padding: 0 20px; min-height: 76px; gap: 12px }
+#closure-agents .brand small { letter-spacing: 1.7px; color: #dddfff }
+#closure-agents h2 { font-size: 22px; line-height: 1.2 }
+#closure-agents .switch { background: #111341b5; border: 1px solid #969aff55 }
+#closure-agents .switch button { color: #d8dafa; padding: 6px 11px }
+#closure-agents .switch button[aria-pressed=true] {
+  color: white; background: #6268e1; box-shadow: inset 0 0 0 1px #b8bfff61;
 }
-#closure-agents .logo { grid-row: 1/3 }
-#closure-agents .account, #closure-agents .tokens, #closure-agents .amount, #closure-agents .period {
-  display: grid;
-  color: var(--quiet);
-  font-size: 12px;
-  gap: 4px;
+#closure-agents .rows { padding: 0 20px; min-height: 0 }
+#closure-agents .empty { text-align: center; padding: 42px 0; color: var(--quiet) }
+#closure-agents .overview:not([hidden]) {
+  display: flex; align-items: center; flex: none; gap: 12px; margin: 0 20px;
+  min-height: 52px; border-bottom: 1px solid #34344c;
 }
-#closure-agents .account { gap: 10px }
-#closure-agents .window, #closure-agents .credit { display: flex; align-items: center; gap: 11px }
+#closure-agents .overview > button { gap: 6px; padding: 6px 4px; font-size: 13px; color: #c4cae2 }
+#closure-agents .overview > .waiting, #closure-agents .pending { color: #ffc36e }
+#closure-agents .overview > .active { color: #65e2c4 }
+#closure-agents .overview b { font: bold 16px Consolas, monospace }
+#closure-agents .overview svg, #closure-agents .state svg { width: 16px; height: 16px }
+#closure-agents .filter { margin-left: auto; position: relative; z-index: 2 }
+#closure-agents .filter > button { padding-inline: 4px }
+#closure-agents .choices {
+  position: absolute; top: 100%; right: 0; width: 122px; padding: 5px;
+  background: #161628; border: 1px solid #494961; border-radius: 10px; box-shadow: 0 6px 20px #0007;
+  max-height: min(235px, 100vh - 200px); overflow: auto; scrollbar-width: thin;
+}
+#closure-agents .choices button { width: 100% }
+#closure-agents:has(.choices:not([hidden])) .rows { min-height: min(235px, 100vh - 200px) }
+
+#closure-agents article + article { border-top: 1px solid #303146 }
+#closure-agents [data-agent=dsh] { --accent: #749fff }
+#closure-agents .app, #closure-agents .account, #closure-agents .window,
+#closure-agents .amount, #closure-agents .credit, #closure-agents .state,
+#closure-agents .keys, #closure-agents .symbol { display: flex; align-items: center }
+#closure-agents .app { min-height: 68px; gap: 10px; padding: 13px 0 }
+#closure-agents .identity { flex: none; gap: 11px; padding: 6px 4px 6px 0; color: #f5f5ff; max-width: 100% }
+#closure-agents .identity:disabled { cursor: default; background: transparent }
+#closure-agents .identity > svg { width: 16px; height: 16px; color: #adb3ce }
+#closure-agents .identity strong { font: 600 17px "Segoe UI", sans-serif; overflow-wrap: anywhere }
+#closure-agents .logo { width: 34px; height: 34px; border-radius: 10px; flex: none }
+#closure-agents .caption { font-size: 12px; color: #a7abc7 }
+#closure-agents .badge { background: #29263e; color: #c9baff; border-radius: 5px; font: 12px Consolas, monospace; padding: 2px 6px }
+#closure-agents .account {
+  margin-left: auto; justify-content: end; flex-wrap: wrap; gap: 8px 20px;
+  color: var(--quiet); font-size: 12px; min-width: 0; overflow-wrap: anywhere;
+}
+#closure-agents .window { gap: 9px }
 #closure-agents .ring {
-  display: grid;
-  flex: none;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  padding: 5px;
-  background: conic-gradient(var(--accent) var(--remaining), var(--line) 0);
+  display: grid; flex: none; width: 42px; height: 42px; border-radius: 50%; padding: 3.5px;
+  background: conic-gradient(var(--accent) var(--remaining), #32334a 0);
 }
 #closure-agents .ring b {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--surface);
-  color: #fff;
-  font: bold 12px/1 Consolas, monospace;
+  display: grid; place-items: center; border-radius: 50%; background: #101020;
+  color: white; font: bold 11px/1 Consolas, monospace;
 }
-#closure-agents .period b, #closure-agents .credit strong { color: #f5f5ff; font-size: 13px }
-#closure-agents .amount strong { color: #f5f5ff; font-size: 21px }
-#closure-agents .tokens { text-align: right; gap: 2px }
-#closure-agents .tokens b { font: bold 15px/1.2 Consolas, monospace; color: #f5f5ff }
-#closure-agents .tokens b + span { margin-top: 5px }
-#closure-agents .missing { font-size: 14px }
+#closure-agents .period { display: grid; gap: 3px; font-size: 12px }
+#closure-agents .period b { color: #e9ebff; font-weight: 500 }
+#closure-agents .period time { font: 12px Consolas, "Microsoft YaHei UI", sans-serif }
+#closure-agents .amount, #closure-agents .credit { gap: 6px; max-width: 100%; flex-wrap: wrap }
+#closure-agents .symbol svg { color: var(--accent); width: 17px; height: 17px }
+#closure-agents .amount strong { font: bold 18px Consolas, monospace; color: #f3f4ff }
+#closure-agents .credit strong { color: #f3f4ff }
+
+#closure-agents .group { padding: 0 0 12px 40px }
+#closure-agents .task {
+  position: relative; min-height: 47px; display: grid; grid-template-columns: minmax(0, 1fr) 100px 97px;
+  align-items: center; gap: 15px; padding: 0 10px 0 15px; font-size: 14px;
+}
+#closure-agents .task::before {
+  content: ""; position: absolute; top: -50%; bottom: 50%; left: -18px; width: 12px;
+  border: solid #3d3d58; border-width: 0 0 1px 1px; border-radius: 0 0 0 6px;
+}
+#closure-agents .task:first-child::before { top: -6px }
+#closure-agents .task-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-height: 1.4; overflow: hidden; overflow-wrap: anywhere;
+}
+#closure-agents .state { color: var(--quiet); font-size: 13px; gap: 7px }
+#closure-agents .tokens { text-align: right; color: #adb5cf; font: 13px Consolas, "Microsoft YaHei UI", sans-serif }
+#closure-agents .tokens span { display: block; font-size: 10px }
+#closure-agents .wait {
+  border-radius: 8px; background: linear-gradient(100deg, #342719, #261f1c);
+  box-shadow: inset 0 0 0 1px #785133; color: #ffe5be;
+}
+#closure-agents footer { min-height: 49px; padding: 0 20px; gap: 14px; background: #141529 }
 #closure-agents .count::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin: 0 6px 2px 0;
-  background: var(--quiet);
-  border-radius: 50%;
+  content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0;
+  background: var(--quiet); border-radius: 50%;
 }
-#closure-agents .online::before { background: #52e0bc; box-shadow: 0 0 0 3px #52e0bc26 }
-#closure-agents .keys { display: flex; gap: 3px; margin-left: auto }
-#closure-agents kbd {
-  font: 12px Consolas, monospace;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  padding: 1px 4px;
-  border-radius: 4px;
-}
+#closure-agents .online::before { background: #63e5c3; box-shadow: 0 0 0 3px #60ffd620 }
+#closure-agents .today { border-left: 1px solid #444461; padding-left: 14px }
+#closure-agents .today b { color: #d3c8ff; font: bold 14px Consolas, monospace }
+#closure-agents .keys { margin-left: auto; gap: 3px }
+#closure-agents kbd { font: 11px Consolas, monospace; background: #0b0d19; border: 1px solid #41425e; padding: 2px 4px; border-radius: 4px }
 #closure-agents footer button { margin-right: -9px }
-@media (max-width: 570px) {
-  #closure-agents article { grid-template-columns: 1fr 30%; gap: 10px }
-  #closure-agents .identity { grid-column: 1/-1; grid-template-columns: auto 1fr auto }
-  #closure-agents .logo { grid-row: auto }
-}
-@media (max-width: 392px) {
+@media (max-width: 615px) {
   #closure-agents .keys { display: none }
-  #closure-agents footer { justify-content: space-between }
+  #closure-agents footer { justify-content: space-between; gap: 6px }
+  #closure-agents .app { flex-wrap: wrap; gap: 4px }
+  #closure-agents .account { gap: 8px 12px }
+  #closure-agents .group { padding-left: 22px }
+  #closure-agents .task { grid-template-columns: minmax(0, 1fr) 85px 78px; gap: 6px; padding: 0 6px }
+  #closure-agents .overview:not([hidden]) { gap: 4px }
+}
+@media (max-width: 500px) {
+  #closure-agents header, #closure-agents footer, #closure-agents .rows { padding-inline: 10px }
+  #closure-agents header { min-height: 58px; gap: 4px }
+  #closure-agents h2 { font-size: 16px }
+  #closure-agents .switch button { padding: 6px }
+  #closure-agents .overview:not([hidden]) { margin-inline: 8px; flex-wrap: wrap }
+  #closure-agents .overview > button { font-size: 12px; gap: 3px }
+  #closure-agents .overview svg { display: none }
+  #closure-agents .task { grid-template-columns: minmax(0, 1fr) 82px; padding-block: 6px }
+  #closure-agents .task-name { grid-column: 1 / 3 }
+  #closure-agents .today { padding-left: 6px }
+  #closure-agents footer { flex-wrap: wrap; font-size: 11px }
 }

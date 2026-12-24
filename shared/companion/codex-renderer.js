@@ -1,7 +1,7 @@
 (() => {
   if (window !== window.top || location.protocol !== 'app:' || location.hostname !== '-' ||
       location.pathname !== '/index.html' || typeof window.electronBridge?.sendMessageFromView !== 'function') return false
-  if (window.__closureCodexObserver?.version === 2) return true
+  if (window.__closureCodexObserver?.version === 3) return true
   window.__closureCodexObserver?.dispose()
 
   const instance = crypto.randomUUID()
@@ -9,6 +9,7 @@
   const requests = new Map()
   const questions = new Map()
   const progress = new Map()
+  const titles = new Map()
   let sequence = 0
   let lease = Date.now()
   let nextQuota = 0
@@ -19,6 +20,10 @@
 
   function record(thread, kind, fields = {}) {
     if (typeof thread !== 'string' || !/^[\w-]{1,128}$/.test(thread)) return
+    if (typeof fields.title === 'string') {
+      titles.set(thread, fields.title)
+      if (titles.size > 250) titles.delete(titles.keys().next().value)
+    }
     const at = Date.now()
     if (kind === 'output' || kind === 'progress') {
       const previous = progress.get(thread)
@@ -27,6 +32,7 @@
       progress.set(thread, { kind, at })
       if (progress.size > 250) progress.delete(progress.keys().next().value)
     } else progress.delete(thread)
+    if (kind === 'start' && titles.has(thread)) fields.title = titles.get(thread)
     events.push({ sequence: ++sequence, at, thread, kind, ...fields })
     if (events.length > 1500) events.shift()
   }
@@ -56,6 +62,7 @@
     if (!thread) return
     record(thread.id, 'thread', {
       hidden: !!includesSubagent(thread.source),
+      title: !includesSubagent(thread.source) && typeof thread.name === 'string' ? thread.name.slice(0, 100) : undefined,
       active: baseline && thread.status?.type === 'active',
     })
   }
@@ -152,11 +159,15 @@
       case 'account/rateLimits/updated': updateQuota(data.params); break
       case 'account/updated':
       case 'account/login/completed':
+        titles.clear()
         accountGeneration++
         quota = undefined
         nextQuota = 0
         break
       case 'thread/started': threadInfo(data.params.thread); break
+      case 'thread/name/updated':
+        if (typeof data.params.threadName === 'string') record(id, 'title', { title: data.params.threadName.slice(0, 100) })
+        break
       case 'turn/started': record(id, 'start', { turn: data.params.turn?.id }); break
       case 'turn/completed': {
         const value = data.params.turn
@@ -194,7 +205,7 @@
     if (Date.now() - lease > 15000) window.__closureCodexObserver?.dispose()
   }, 5000)
   window.__closureCodexObserver = {
-    version: 2,
+    version: 3,
     snapshot(generation, after, official) {
       lease = Date.now()
       if (!seeded && !legacyUnavailable) {

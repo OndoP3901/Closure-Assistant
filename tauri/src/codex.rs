@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs::File,
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -28,6 +28,73 @@ pub struct Codex {
     sequence: u64,
     threads: HashMap<String, Thread>,
     local_quota: LocalQuota,
+    titles: SessionTitles,
+}
+
+// Newer clients may reject thread/list, or attach after a thread was named.
+// Read only the local title index, never rollouts, previews or message bodies.
+#[derive(Default)]
+struct SessionTitles {
+    stamp: Option<(PathBuf, u64, std::time::SystemTime)>,
+    entries: HashMap<String, String>,
+}
+
+impl SessionTitles {
+    fn fill(&mut self, home: &Path, rows: &mut [Value]) {
+        let needs_title = |row: &Value| row["title"].as_str().is_none_or(|s| s.trim().is_empty());
+        if !rows.iter().any(needs_title) {
+            return;
+        }
+        let path = home.join("session_index.jsonl");
+        if self.stamp.as_ref().is_some_and(|(old, _, _)| old != &path) {
+            *self = Self::default();
+        }
+        // Cache only the tracked IDs, including misses until the index changes.
+        let missing = rows
+            .iter()
+            .filter(|row| needs_title(row))
+            .filter_map(|row| row["id"].as_str())
+            .collect::<HashSet<_>>();
+        self.entries.retain(|id, _| missing.contains(id.as_str()));
+        let _ = self.refresh(&path, &missing);
+        for row in rows.iter_mut().filter(|row| needs_title(row)) {
+            if let Some(title) = row["id"].as_str().and_then(|id| self.entries.get(id)) {
+                row["title"] = json!(title);
+            }
+        }
+    }
+
+    fn refresh(&mut self, path: &Path, ids: &HashSet<&str>) -> std::io::Result<()> {
+        const MAX_BYTES: u64 = 8 * 1024 * 1024;
+        let meta = path.metadata()?;
+        let stamp = (path.to_owned(), meta.len(), meta.modified()?);
+        if self.stamp.as_ref() == Some(&stamp)
+            && ids.iter().all(|id| self.entries.contains_key(*id))
+        {
+            return Ok(());
+        }
+        let mut file = File::open(path)?;
+        file.seek(SeekFrom::Start(meta.len().saturating_sub(MAX_BYTES)))?;
+        let mut entries: HashMap<_, _> = ids
+            .iter()
+            .map(|id| (id.to_string(), String::new()))
+            .collect();
+        for line in BufReader::new(file.take(MAX_BYTES)).split(b'\n') {
+            let Ok(entry) = serde_json::from_slice::<Value>(&line?) else {
+                continue;
+            };
+            let (Some(id), Some(title)) = (entry["id"].as_str(), entry["thread_name"].as_str())
+            else {
+                continue;
+            };
+            if let Some(slot) = entries.get_mut(id) {
+                *slot = title.trim().chars().take(100).collect();
+            }
+        }
+        self.stamp = Some(stamp);
+        self.entries = entries;
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -145,7 +212,7 @@ struct Thread {
     completed_tools: HashSet<String>,
 }
 
-fn session(local: &Path) -> Option<(u16, String, PathBuf, PathBuf)> {
+pub fn session(local: &Path) -> Option<(u16, String, PathBuf, PathBuf)> {
     let value: Value = read_json(&local.join("ClosureCodexTheme/session.json"), 64 * 1024).ok()?;
     if value["running"] != true {
         return None;
@@ -220,11 +287,15 @@ impl Codex {
     }
 
     pub fn tick(&mut self, local: &Path) -> Host {
-        let Some(snapshot) = self.read(local) else {
+        let Some((snapshot, home)) = self.read(local) else {
             self.connection = None;
             return Host::default();
         };
-        self.update(&snapshot, now())
+        let mut host = self.update(&snapshot, now());
+        if let Some(rows) = &mut host.conversations {
+            self.titles.fill(&home, rows);
+        }
+        host
     }
 
     fn update(&mut self, snapshot: &Value, at: u64) -> Host {
@@ -264,7 +335,7 @@ impl Codex {
         }
     }
 
-    fn read(&mut self, local: &Path) -> Option<Value> {
+    fn read(&mut self, local: &Path) -> Option<(Value, PathBuf)> {
         let (port, browser, executable, directory) = session(local)?;
         if self
             .connection
@@ -301,7 +372,7 @@ impl Codex {
                 snapshot["quota"] = quota.clone();
             }
         }
-        snapshot.is_object().then_some(snapshot)
+        snapshot.is_object().then_some((snapshot, directory))
     }
 
     fn apply(&mut self, event: &Value, timestamp: u64) {
@@ -311,7 +382,9 @@ impl Codex {
         let Some(kind) = event["kind"].as_str() else {
             return;
         };
-        if kind == "thread" && event["active"] != true && event["hidden"] != true {
+        if kind == "thread" && event["active"] != true && event["hidden"] != true
+            || kind == "title" && !self.threads.contains_key(id)
+        {
             return;
         }
         if !self.threads.contains_key(id) && self.threads.len() >= 250 {
@@ -331,6 +404,14 @@ impl Codex {
         }
         let thread = self.threads.entry(id.into()).or_default();
         let at = event["at"].as_u64().unwrap_or(timestamp).min(timestamp);
+        if !thread.hidden {
+            if let Some(title) = event["title"].as_str() {
+                thread.state.title = title.into();
+            }
+        }
+        if kind == "title" {
+            return;
+        }
         if kind == "thread" {
             thread.state.at = thread.state.at.max(at);
             thread.hidden |= event["hidden"] == true;
@@ -531,6 +612,46 @@ fn parse_official_limits(result: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_session_titles_match_full_ids_follow_renames_and_respect_live_titles() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("session_index.jsonl");
+        let mut cache = SessionTitles::default();
+        let mut rows = [
+            json!({"id":"a-same-end","title":""}),
+            json!({"id":"b-same-end","title":"实时标题"}),
+            json!({"id":"missing"}),
+        ];
+        cache.fill(home.path(), &mut rows);
+        assert_eq!(rows[0]["title"], "");
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"id":"a-same-end","thread_name":"旧标题"}"#,
+                "\n",
+                r#"{"id":"b-same-end","thread_name":"其他会话"}"#,
+                "\n",
+                r#"{"id":"missing","preview":"正文"}"#,
+                "\n",
+                r#"{"id":"a-same-end","thread_name":"正确标题"}"#,
+                "\n",
+                r#"{"id":"a-same-end","thread_name":"#,
+            ),
+        )
+        .unwrap();
+        cache.fill(home.path(), &mut rows);
+        assert_eq!(rows[0]["title"], "正确标题");
+        assert_eq!(rows[1]["title"], "实时标题");
+        assert_eq!(rows[2]["title"], "");
+        rows[0]["title"] = json!("");
+        std::fs::write(&path, r#"{"id":"a-same-end","thread_name":"改名"}"#).unwrap();
+        cache.fill(home.path(), &mut rows);
+        assert_eq!(rows[0]["title"], "改名");
+        rows[0]["title"] = json!("");
+        cache.fill(&home.path().join("different-home"), &mut rows);
+        assert_eq!(rows[0]["title"], "");
+    }
 
     #[test]
     fn late_events_do_not_steal_focus_or_extend_completed_turns() {

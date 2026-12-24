@@ -1,7 +1,7 @@
 // Executed only in the installed WorkBuddy main renderer. No UI changes.
 (() => {
   const existing = window.__closureCompanionBridge
-  if (existing?.version === 3 && existing.billingVersion === 1) return true
+  if (existing?.version === 5 && existing.billingVersion === 1) return true
   window.__closureCompanionBridge?.dispose()
   const wb = window.wb
   if (!wb?.conversations?.on || !wb?.on) return false
@@ -42,6 +42,84 @@
   }
   const instance = crypto.randomUUID()
   const active = state => ['planning', 'working', 'pending'].includes(state)
+  const usageJobs = new Map(), lastRequest = new Map()
+  let readingUsage = 0
+  const tokens = n => Number.isSafeInteger(n) && n >= 0
+
+  // WorkBuddy 5.13 reports the context size in usage_update.used and
+  // usage.totalTokens. Only the request details include generated tokens.
+  function requestTokens(request) {
+    const details = request.usage?.details
+    const input = details?.promptTokens, output = details?.completionTokens
+    if (tokens(input) && tokens(output) && tokens(input + output)) return input + output
+  }
+
+  async function readUsage(id, job, attempt) {
+    const current = () => !stopped && usageJobs.get(id) === job && job.attempt === attempt
+    const chat = await wb.conversations.get(id)
+    const seen = new Set()
+    let query = { resultScope: 'page' }, latest, total = 0
+    // Request pages are oldest-first within each page, newest page first.
+    // Keep only counts, never prompts, replies or tool data in the bridge.
+    for (let page = 0; current() && page < 32; page++) {
+      const result = await chat.requests(query)
+      if (!current() || !result?.items?.length || result.historyCursorPaused) break
+      const items = result.items
+      if (!latest) {
+        const last = items.at(-1)
+        const turn = requestTokens(last)
+        if (!last.id || last.id === job.previous || turn == null ||
+            !['completed', 'failed', 'cancelled', 'terminated', 'error', 'interrupted'].includes(last.state)) return
+        latest = { id: last.id, turn, state: last.state }
+      }
+      const before = seen.size
+      for (const item of items) {
+        if (!item.id) return latest
+        if (seen.has(item.id)) continue
+        seen.add(item.id)
+        const count = requestTokens(item)
+        if (count == null || !tokens(total + count)) return latest
+        total += count
+      }
+      if (!result.hasOlder) {
+        if (result.total > seen.size) return latest
+        return { ...latest, total }
+      }
+      if (seen.size === before) break
+      query = result.nextPageCursor != null
+        ? { resultScope: 'page', pageCursor: result.nextPageCursor }
+        : { resultScope: 'page', beforeRequestId: items[0].id }
+    }
+    return latest
+  }
+
+  function pumpUsage() {
+    if (stopped) return
+    for (const [id, job] of usageJobs) {
+      if (readingUsage >= 2) break
+      if (job.due > Date.now()) continue
+      job.due = Infinity
+      readingUsage++
+      let timer
+      const timeout = new Promise(resolve => { timer = setTimeout(resolve, 10000) })
+      Promise.race([readUsage(id, job, job.attempt), timeout]).catch(() => {}).then(result => {
+        clearTimeout(timer)
+        readingUsage--
+        if (stopped || usageJobs.get(id) !== job) return
+        const row = sessions.get(id)
+        if (result) {
+          lastRequest.set(id, result.id)
+          row.usage = { total: result.total, turn: result.turn, baseline: job.baseline }
+          row.endKind = result.state === 'completed' ? 'completed' :
+            ['failed', 'error'].includes(result.state) ? 'error' : 'interrupted'
+        }
+        // The idle notification can precede the final request write.
+        if (result || ++job.attempt >= 4) usageJobs.delete(id)
+        else job.due = Date.now() + 500 * 2 ** job.attempt
+        pumpUsage()
+      })
+    }
+  }
   const emit = (id, kind, data = {}) => {
     const current = sessions.get(id)
     if (stopped || !current) return
@@ -58,6 +136,8 @@
   }
   function forget(id) {
     if (!sessions.delete(id)) return
+    usageJobs.delete(id)
+    lastRequest.delete(id)
     modes.delete(id)
     for (const keys of [tools, questions]) {
       for (const key of keys) if (key.startsWith(id + ':')) keys.delete(key)
@@ -74,7 +154,17 @@
     const state = value.state
     const previous = sessions.get(value.id)
     if (typeof state !== 'string' || (!previous && !canAdd)) return false
-    sessions.set(value.id, { id: value.id, state, lastActivityAt: value.lastActivityAt ?? previous?.lastActivityAt ?? value.updatedAt ?? 0 })
+    const title = typeof value.title === 'string' ? value.title.slice(0, 100) : previous?.title
+    const row = { ...previous, id: value.id, state, title, lastActivityAt: value.lastActivityAt ?? previous?.lastActivityAt ?? value.updatedAt ?? 0 }
+    sessions.set(value.id, row)
+    if (active(state)) {
+      usageJobs.delete(value.id)
+      delete row.endKind
+      if (row.usage) row.usage = { total: row.usage.total }
+    } else if (typeof wb.conversations.get === 'function' && (!previous || active(previous.state))) {
+      usageJobs.set(value.id, { due: 0, attempt: 0, baseline: !previous, previous: lastRequest.get(value.id) })
+      pumpUsage()
+    }
     if (initial || previous?.state === state) return true
     if (active(state) && !active(previous?.state)) emit(value.id, 'start')
     else if (previous && active(previous.state) && !active(state)) emit(value.id, 'end', {
@@ -114,6 +204,10 @@
   }))
   disposers.push(wb.on('wb.account.changed', () => {
     accountRevision++
+    for (const id of sessions.keys()) {
+      changedDuringList?.add(id)
+      forget(id)
+    }
     billing = { status: 'checking' }
     nextBillingAt = 0
   }))
@@ -140,9 +234,10 @@
   async function refresh(initial = false) {
     if (changedDuringList || stopped) return
     changedDuringList = new Set()
+    const revision = accountRevision
     try {
       const list = await wb.conversations.listScope('local', { page: 1, size: 100 })
-      if (!stopped) {
+      if (!stopped && revision === accountRevision) {
         for (const value of list?.items || []) if (!changedDuringList.has(value.id)) info(value, initial)
       }
     } catch { /* A disconnected host will be retried. */ }
@@ -154,10 +249,11 @@
   }, 10000)
   void refresh(true)
   window.__closureCompanionBridge = {
-    version: 3, billingVersion: 1,
+    version: 5, billingVersion: 1,
     snapshot() {
       leaseAt = Date.now()
       void refreshBilling()
+      pumpUsage()
       return { instance, sequence, accountRevision, billing, sessions: [...sessions.values()], events: events.slice() }
     },
     dispose() {

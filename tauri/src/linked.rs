@@ -153,24 +153,37 @@ impl Hub {
                 .cmp(&(a.0, a.1, a.2))
                 .then_with(|| a.3.cmp(&b.3))
         });
-        // A background conversation can be running while the pet follows another
-        // client. Keep each row's task and token counters on the same conversation.
-        let mut tasks: [Option<&Value>; HOSTS.len()] = [None; HOSTS.len()];
-        for (_, _, active, _, index, _, value) in &candidates {
-            let slot = &mut tasks[*index];
-            if slot.is_none_or(|prev| *active && prev["work"]["active"] != true) {
-                *slot = Some(value);
+        // The monitor follows every visible conversation independently of the pet's focus.
+        let mut tasks: [Vec<Value>; HOSTS.len()] = std::array::from_fn(|_| Vec::new());
+        for (_, _, _, _, index, _, value) in &candidates {
+            let status = task_status(value);
+            let usage = &value["closureCompanion"]["tokenUsage"];
+            let title = value["title"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .filter(|ch| !ch.is_control())
+                .take(100)
+                .collect::<String>();
+            // A blank DSH session may already have an all-zero usage projection.
+            if status == "idle" && (usage.is_null() || (title.is_empty() && usage["total"] == 0)) {
+                continue;
             }
+            tasks[*index].push(json!({
+                "id":value["id"], "title":title, "task":status,
+                "tokenUsage":usage,
+            }));
         }
         let agents: Vec<_> = state
             .hosts
             .iter()
             .enumerate()
+            .filter(|(index, _)| enabled(settings, *index))
             .map(|(index, host)| {
-                let linked = enabled(settings, index);
-                let mut row = json!({"host": HOSTS[index], "name": NAMES[index],
-                "enabled": linked, "connected": linked && host.connected});
-                if linked && host.connected {
+                let mut row = json!({"host":HOSTS[index], "name":NAMES[index],
+                    "enabled":true, "connected":host.connected});
+                if host.connected {
                     for field in [
                         "quota",
                         "credits",
@@ -182,14 +195,27 @@ impl Hub {
                             row[field] = value.clone();
                         }
                     }
-                    row["task"] = json!(match tasks[index] {
-                        Some(value) => task_status(value),
-                        None if host.conversations.is_some() => "idle",
-                        None => "unavailable",
-                    });
-                    if let Some(value) = tasks[index] {
-                        row["tokenUsage"] = value["closureCompanion"]["tokenUsage"].clone();
+                    row["instance"] = json!(host.instance);
+                    // Keep a representative status and matching usage for summary consumers.
+                    let primary =
+                        tasks[index]
+                            .iter()
+                            .min_by_key(|task| match task["task"].as_str() {
+                                Some("waiting") => 0,
+                                Some("thinking" | "outputting") => 1,
+                                _ => 2,
+                            });
+                    if let Some(task) = primary {
+                        row["task"] = task["task"].clone();
+                        row["tokenUsage"] = task["tokenUsage"].clone();
+                    } else {
+                        row["task"] = json!(if host.conversations.is_some() {
+                            "idle"
+                        } else {
+                            "unavailable"
+                        });
                     }
+                    row["tasks"] = Value::Array(std::mem::take(&mut tasks[index]));
                 }
                 row
             })
@@ -253,7 +279,11 @@ fn task_status(value: &Value) -> &'static str {
             "thinking"
         };
     }
-    if value["taskEnded"] != false && value["turnEnd"]["seq"].as_u64().unwrap_or(0) > 0 {
+    // A restored DSH turn can have a terminal status without a new notification.
+    if value["taskEnded"]
+        .as_bool()
+        .unwrap_or_else(|| value["turnEnd"]["seq"].as_u64().unwrap_or(0) > 0)
+    {
         match value["turnEnd"]["kind"].as_str() {
             Some("completed") => return "completed",
             Some("error") => return "error",
@@ -359,6 +389,7 @@ pub fn read_dsh(directory: &Path, timestamp: u64) -> Host {
 
 #[derive(Default)]
 pub struct Conversation {
+    pub title: String,
     pub at: u64,
     pub active: bool,
     pub talk_until: u64,
@@ -432,7 +463,7 @@ impl Conversation {
             .total
             .map(|total| json!({"total":total,"turn":self.turn_tokens}));
         json!({
-            "id":id,"lastActivityAt":self.at,"work":{"active":active,"mode":mode},
+            "id":id,"title":self.title,"lastActivityAt":self.at,"work":{"active":active,"mode":mode},
             "taskEnded":self.task_ended,"waiting":self.waiting,
             "turnStartSeq":self.start,"turnEnd":{"seq":self.complete,"kind":self.end_kind,"reason":self.end_reason},
             "tools":{"ok":self.tool_ok,"fail":self.tool_fail},

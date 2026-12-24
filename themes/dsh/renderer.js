@@ -5,7 +5,7 @@ function installDshBridge(applyAppearance, createLinkedState) {
 
   const accountModule = '@deepseek-ai/dsh-client-ui-settings-account'
   const question = /^(ask_user_question|ask_user_question_async|request_user_input)$/
-  let context, observer, unmount
+  let context, sessionApi, observer, unmount
   let instance = crypto.randomUUID()
   let themeRequested = false
 
@@ -17,9 +17,23 @@ function installDshBridge(applyAppearance, createLinkedState) {
       return { ...module, apply(ctx, ...args) {
         const result = module.apply(ctx, ...args)
         context = ctx
+        // DSH scopes remotes per module. The account module only declares
+        // remote:account, so acquire the session service in its own scope.
+        if (typeof ctx.inject === 'function' && !module.inject?.includes?.('remote:session')) {
+          ctx.inject(['remote', 'remote:session'], scope => {
+            const api = scope.remote.session
+            sessionApi = api
+            scope.effect(() => () => {
+              if (sessionApi !== api) return
+              sessionApi = undefined
+              stopObserving()
+            }, 'Closure session monitor')
+          })
+        } else sessionApi = ctx.remote.session
         ctx.effect(() => () => {
           if (context === ctx) {
             reset()
+            sessionApi = undefined
             context = undefined
           }
         }, 'Closure desktop companion')
@@ -70,6 +84,15 @@ function installDshBridge(applyAppearance, createLinkedState) {
     let listRevision = 0
     let balance = { status: 'checking' }, reading = false, nextRead = 0, accountRevision = 0
 
+    function applyTitle(session, title, seq) {
+      if (title !== null && typeof title !== 'string') return
+      if (Number.isSafeInteger(seq)) {
+        if (seq < (session.titleSeq ?? 0)) return
+        session.titleSeq = seq
+      } else if (session.titleSeq != null) return
+      session.title = title?.trim().slice(0, 100)
+    }
+
     function applyUsageBaseline(session, projection) {
       const usage = projection?.values?.tokenUsage
       if (!usage || !Number.isSafeInteger(projection.asOfSeq) || projection.asOfSeq < session.usageSeq) return
@@ -81,6 +104,11 @@ function installDshBridge(applyAppearance, createLinkedState) {
       session.usageSeq = projection.asOfSeq
     }
 
+    function endKind(record) {
+      const reason = record.data?.reason?.kind
+      return reason === 'completed' ? 'completed' : reason === 'error' ? 'error' : 'interrupted'
+    }
+
     function event(session, record) {
       if (!Number.isSafeInteger(record?.seq) || record.seq <= session.seq) return
       session.seq = record.seq
@@ -88,15 +116,21 @@ function installDshBridge(applyAppearance, createLinkedState) {
       const data = record.data || {}
       const at = record.time
       switch (record.type) {
+        case 'session/title':
+          applyTitle(session, data.title, record.seq)
+          break
         case 'turn/start':
+          session.restoredEnd = undefined
+          session.pending = undefined
           session.running = true
           model.event(id, 'start', {}, at)
           break
         case 'turn/end': {
-          const reason = data.reason?.kind
+          session.restoredEnd = undefined
+          session.pending = undefined
           session.running = false
           model.event(id, 'end', {
-            kind: reason === 'completed' ? 'completed' : reason === 'error' ? 'error' : 'interrupted',
+            kind: endKind(record),
             error: data.reason?.error,
           }, at)
           nextRead = 0
@@ -106,7 +140,10 @@ function installDshBridge(applyAppearance, createLinkedState) {
           model.event(id, 'mode', { mode: 'thinking' }, at)
           tools.set(data.callId, data.name)
           if (tools.size > 500) tools.delete(tools.keys().next().value)
-          if (question.test(data.name)) model.event(id, 'question', {}, at)
+          if (question.test(data.name)) {
+            session.pending = undefined
+            model.event(id, 'question', {}, at)
+          }
           break
         case 'tool/result': {
           const callId = data.message?.toolCallId
@@ -114,11 +151,15 @@ function installDshBridge(applyAppearance, createLinkedState) {
           tools.delete(callId)
           const failed = data.message?.isError === true
           model.event(id, 'tool', { failed }, at)
-          if (!failed && question.test(name) && answered(data.message)) model.event(id, 'answer', {}, at)
+          if (question.test(name) && (failed || answered(data.message))) {
+            session.pending = undefined
+            model.event(id, 'answer', {}, at)
+          }
           break
         }
         case 'user/message':
-          if (data.source?.kind === 'user-question-reply' && data.source.outcome === 'answered') {
+          if (data.source?.kind === 'user-question-reply') {
+            session.pending = undefined
             model.event(id, 'answer', {}, at)
           }
           break
@@ -139,18 +180,35 @@ function installDshBridge(applyAppearance, createLinkedState) {
       const abort = new AbortController()
       session.abort = abort
       try {
-        const stream = remote.session.follow({
+        const stream = sessionApi.follow({
           address: { kind: 'session', sessionId: session.id }, maxMessages: 20, assistantStream: true,
         }, abort.signal)
         for await (const value of stream) {
           if (abort.signal.aborted || stopped) break
           if (value.type === 'snapshot') {
             if (value.header?.origin === 'subagent') break
+            if (value.cursor < session.seq) continue
+            applyTitle(session, value.projections?.values?.title, value.projections?.asOfSeq)
             applyUsageBaseline(session, value.projections)
             for (const { event: record } of value.records) {
-              if (record?.time >= began) event(session, record)
+              if (!record || record.seq <= session.seq) continue
+              if (record.time >= began) {
+                event(session, record)
+                continue
+              }
+              // Restore the last known state without replaying historical
+              // notifications, errors or token increments on attachment.
+              if (record.type === 'turn/end' && !session.running) {
+                session.restoredEnd = endKind(record)
+                model.seed(session.id, false, record.time)
+              } else if (record.type === 'tool/call' && question.test(record.data?.name)) {
+                session.tools.set(record.data.callId, record.data.name)
+              } else if (record.type === 'tool/result') {
+                session.tools.delete(record.data?.message?.toolCallId)
+              }
             }
             session.seq = Math.max(session.seq, value.cursor)
+            restoreQuestions(session, value.projections)
           } else if (value.type === 'event') event(session, value.event)
           else if (value.type === 'assistant-stream' && session.running) {
             const frame = value.frame
@@ -176,18 +234,41 @@ function installDshBridge(applyAppearance, createLinkedState) {
         summary.origin !== 'subagent' && (summary.running || summary.agentAvailable || sessions.has(summary.sessionId))
     }
 
+    function restoreQuestions(session, projection) {
+      const active = projection?.values?.userQuestions?.active
+      if (Array.isArray(active) && projection.asOfSeq >= session.seq) {
+        session.pending = active.length > 0 || undefined
+      }
+    }
+
     function track(summary) {
       const id = summary.sessionId
       let session = sessions.get(id)
       if (!session) {
-        session = { id, seq: 0, usageSeq: 0, at: summary.updatedAt || 0, running: summary.running === true, tools: new Map() }
+        session = { id, seq: -1, usageSeq: -1, at: summary.updatedAt || 0, running: summary.running === true, tools: new Map() }
         sessions.set(id, session)
         // The opening journal emits the start of a turn begun after attachment.
         model.seed(id, session.running && session.at < began, session.at)
       }
+      const projection = summary.projections
+      const title = projection?.values?.title
+      applyTitle(session, title === undefined ? summary.title : title,
+        projection?.kind === 'sequenced' ? projection.asOfSeq : undefined)
       session.at = Math.max(session.at, summary.updatedAt || 0)
-      if (summary.projections?.kind === 'sequenced') applyUsageBaseline(session, summary.projections)
-      if (!session.abort) void follow(session)
+      if (projection?.kind === 'sequenced') {
+        applyUsageBaseline(session, projection)
+        restoreQuestions(session, projection)
+        // Recover a stream that silently missed a turn across a host reconnect.
+        if (projection.asOfSeq > session.seq && typeof summary.running === 'boolean' &&
+            summary.running !== session.running) {
+          session.running = summary.running
+          session.restoredEnd = undefined
+          model.seed(id, session.running, session.at)
+          session.abort?.abort()
+          session.abort = undefined
+        }
+      }
+      if (sessionApi && !session.abort) void follow(session)
     }
 
     function refreshSelection() {
@@ -211,12 +292,12 @@ function installDshBridge(applyAppearance, createLinkedState) {
     ]
 
     async function refreshSessions() {
-      if (listing || Date.now() < nextList) return
+      if (!sessionApi || listing || Date.now() < nextList) return
       listing = true
       nextList = Date.now() + 5000
       const revision = listRevision
       try {
-        const result = await remote.session.list({}, AbortSignal.timeout(10000))
+        const result = await sessionApi.list({}, AbortSignal.timeout(10000))
         if (stopped || revision !== listRevision || !result.ok) return
         const selected = result.value.items.filter(eligible).sort((a, b) =>
           Number(!!b.running) - Number(!!a.running) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0) ||
@@ -264,7 +345,17 @@ function installDshBridge(applyAppearance, createLinkedState) {
       snapshot() {
         void refreshSessions()
         void refreshBalance()
-        return { state: model.snapshot(), balance }
+        const state = model.snapshot()
+        for (const row of state.conversations) {
+          const session = sessions.get(row.id)
+          if (session?.title) row.title = session.title
+          if (session?.restoredEnd) {
+            row.taskEnded = true
+            row.turnEnd.kind = session.restoredEnd
+          }
+          if (session?.pending != null) row.waiting = session.pending
+        }
+        return { state, balance }
       },
       dispose() {
         stopped = true
@@ -274,12 +365,16 @@ function installDshBridge(applyAppearance, createLinkedState) {
     }
   }
 
-  function reset() {
+  function stopObserving() {
     observer?.dispose()
     observer = undefined
+    instance = crypto.randomUUID()
+  }
+
+  function reset() {
+    stopObserving()
     unmount?.()
     unmount = undefined
-    instance = crypto.randomUUID()
   }
 
   window.__closureDsh = {
@@ -292,11 +387,7 @@ function installDshBridge(applyAppearance, createLinkedState) {
         themeRequested = theme
       }
       if (linked && !observer) observer = observe(context)
-      if (!linked && observer) {
-        observer.dispose()
-        observer = undefined
-        instance = crypto.randomUUID()
-      }
+      if (!linked && observer) stopObserving()
       return { ready, themed: Boolean(unmount), instance, ...observer?.snapshot() }
     },
     dispose: reset,

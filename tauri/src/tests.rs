@@ -22,7 +22,7 @@ fn host(instance: &str, id: &str, at: u64, turns: u64) -> Host {
 }
 
 #[test]
-fn monitor_keeps_each_active_task_and_its_usage_even_when_the_pet_changes_focus() {
+fn monitor_keeps_parallel_tasks_and_their_usage_even_when_the_pet_changes_focus() {
     let mut settings = Settings {
         codex_linked: true,
         dsh_linked: true,
@@ -38,6 +38,11 @@ fn monitor_keeps_each_active_task_and_its_usage_even_when_the_pet_changes_focus(
     rows.push(
         json!({"id":"recent","lastActivityAt":3,"work":{"active":false},
         "closureCompanion":{"tokenUsage":{"total":98}}}),
+    );
+    rows.push(
+        json!({"id":"parallel","title":"编写单元测试","lastActivityAt":2,
+        "work":{"active":true,"mode":"outputting"},
+        "closureCompanion":{"tokenUsage":{"total":25}}}),
     );
     hub.set(0, codex);
     let mut dsh = host("app", "other", 4, 1);
@@ -56,22 +61,57 @@ fn monitor_keeps_each_active_task_and_its_usage_even_when_the_pet_changes_focus(
     );
     let data = hub.snapshot(settings);
     let agents = &data["closureCompanion"]["agents"];
+    let tasks = agents[0]["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 3);
     assert_eq!(agents[0]["task"], "waiting");
-    assert_eq!(agents[0]["tokenUsage"], json!({"turn":0,"total":23}));
-    assert_eq!(agents[1]["task"], "outputting");
-    assert_eq!(agents[1]["tokenUsage"]["scope"], "observed");
+    assert_eq!(agents[0]["tokenUsage"]["total"], 23);
+    assert_eq!(tasks[1]["title"], "编写单元测试");
+    assert_eq!(tasks[1]["task"], "outputting");
+    assert_eq!(tasks[1]["tokenUsage"]["total"], 25);
+    assert_eq!(tasks[2]["task"], "waiting");
+    assert_eq!(tasks[2]["tokenUsage"], json!({"turn":0,"total":23}));
+    assert_eq!(agents[1]["tasks"][0]["task"], "outputting");
+    assert_eq!(agents[1]["tasks"][0]["tokenUsage"]["scope"], "observed");
     assert_eq!(data["closureCompanion"]["tokenUsage"]["total"], 7);
-    assert_eq!(agents[2]["connected"], false);
-    assert_eq!(agents[3]["task"], "unavailable");
-    assert_eq!(agents[3]["quota"][0]["remaining"], 0);
+    assert_eq!(agents.as_array().unwrap().len(), 3);
+    assert_eq!(agents[2]["host"], "antigravity");
+    assert_eq!(agents[2]["task"], "unavailable");
+    assert_eq!(agents[2]["quota"][0]["remaining"], 0);
     hub.poll(0, Host::default());
     settings.dsh_linked = false;
     let data = hub.snapshot(settings);
     let agents = &data["closureCompanion"]["agents"];
     assert_eq!(agents[0]["connected"], false);
-    assert!(agents[0]["tokenUsage"].is_null());
-    assert_eq!(agents[1]["enabled"], false);
-    assert!(agents[1]["tokenUsage"].is_null());
+    assert!(agents[0]["tasks"].is_null());
+    assert_eq!(agents.as_array().unwrap().len(), 2);
+    assert_eq!(agents[1]["host"], "antigravity");
+    assert_eq!(
+        hub.snapshot(Settings::default())["closureCompanion"]["agents"],
+        json!([])
+    );
+}
+
+#[test]
+fn blank_idle_session_stays_hidden_until_work_begins() {
+    let settings = Settings {
+        dsh_linked: true,
+        ..Default::default()
+    };
+    let hub = Hub::default();
+    let mut session = host("renderer", "blank", 1, 0);
+    let row = &mut session.conversations.as_mut().unwrap()[0];
+    row["work"]["active"] = json!(false);
+    row["closureCompanion"] = json!({"tokenUsage":{"total":0,"scope":"conversation"}});
+    hub.set(1, session);
+    let state = hub.snapshot(settings);
+    assert_eq!(state["closureCompanion"]["agents"][0]["tasks"], json!([]));
+    let mut active = host("renderer", "blank", 2, 1);
+    active.conversations.as_mut().unwrap()[0]["title"] = json!("正在处理");
+    hub.set(1, active);
+    assert_eq!(
+        hub.snapshot(settings)["closureCompanion"]["agents"][0]["tasks"][0]["title"],
+        "正在处理"
+    );
 }
 
 #[test]
@@ -91,23 +131,26 @@ fn monitor_does_not_replay_a_question_or_failure_in_the_next_turn() {
     conversation.begin(true);
     conversation.input("question");
     assert_eq!(
-        snapshot(&conversation)["closureCompanion"]["agents"][0]["task"],
+        snapshot(&conversation)["closureCompanion"]["agents"][0]["tasks"][0]["task"],
         "waiting"
     );
     conversation.end("error", "failed", true);
     conversation.begin(true);
     let data = snapshot(&conversation);
-    assert_eq!(data["closureCompanion"]["agents"][0]["task"], "thinking");
+    assert_eq!(
+        data["closureCompanion"]["agents"][0]["tasks"][0]["task"],
+        "thinking"
+    );
     assert_eq!(data["turnEnd"]["kind"], "error");
     conversation.end("completed", "", false);
     assert_eq!(
-        snapshot(&conversation)["closureCompanion"]["agents"][0]["task"],
-        "idle"
+        snapshot(&conversation)["closureCompanion"]["agents"][0]["tasks"],
+        json!([])
     );
     conversation.begin(true);
     conversation.end("completed", "", true);
     assert_eq!(
-        snapshot(&conversation)["closureCompanion"]["agents"][0]["task"],
+        snapshot(&conversation)["closureCompanion"]["agents"][0]["tasks"][0]["task"],
         "completed"
     );
 }
@@ -205,6 +248,32 @@ fn tool_totals_ignore_legacy_notice_fields() {
 }
 
 #[test]
+fn dsh_restores_a_finished_task_without_a_completion_alert() {
+    let hub = linked::Hub::default();
+    let settings = Settings {
+        dsh_linked: true,
+        ..Default::default()
+    };
+    let mut dsh = host("dsh", "local", now(), 0);
+    let row = &mut dsh.conversations.as_mut().unwrap()[0];
+    row["work"]["active"] = json!(false);
+    row["taskEnded"] = json!(true);
+    row["turnEnd"] = json!({"kind":"completed","seq":0});
+    row["title"] = json!("已结束的任务");
+    hub.set(1, dsh);
+    let state = hub.snapshot(settings);
+    let agent = state["closureCompanion"]["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|agent| agent["host"] == "dsh")
+        .unwrap();
+    assert_eq!(agent["tasks"][0]["task"], "completed");
+    assert_eq!(agent["tasks"][0]["title"], "已结束的任务");
+    assert_eq!(state["turnEnd"]["seq"], 0);
+}
+
+#[test]
 fn dsh_lease_rejects_stale_snapshots_and_reads_wallets() {
     let temp = tempfile::tempdir().unwrap();
     let bridge = temp.path().join("ClosureCompanion/bridges/dsh-cdp");
@@ -240,6 +309,49 @@ fn windows_accepts_only_the_verified_loopback_listener() {
         wildcard.local_addr().unwrap().port(),
         &exe
     ));
+}
+
+#[test]
+#[ignore = "requires an active linked Codex chat and CODEX_THREAD_ID"]
+fn monitor_resolves_live_codex_title_without_logging_it() {
+    let local = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
+    let id = std::env::var("CODEX_THREAD_ID").unwrap();
+    let (_, _, _, home) = codex::session(&local).expect("linked Codex session");
+    let expected = std::fs::read_to_string(home.join("session_index.jsonl"))
+        .unwrap()
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|entry| entry["id"] == id)
+        .expect("current thread is indexed");
+    let title: String = expected["thread_name"]
+        .as_str()
+        .unwrap()
+        .trim()
+        .chars()
+        .take(100)
+        .collect();
+    assert!(!title.is_empty());
+    let hub = Hub::default();
+    let mut adapter = codex::Codex::default();
+    for _ in 0..10 {
+        hub.poll(0, adapter.tick(&local));
+        let data = hub.snapshot(Settings {
+            codex_linked: true,
+            ..Default::default()
+        });
+        if let Some(tasks) = data["closureCompanion"]["agents"][0]["tasks"].as_array() {
+            if let Some(task) = tasks.iter().find(|task| task["id"] == id) {
+                assert!(
+                    task["title"] == title,
+                    "displayed title differs from Codex index"
+                );
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    panic!("current conversation did not reach the monitor");
 }
 
 #[test]

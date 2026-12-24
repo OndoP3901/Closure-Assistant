@@ -3,7 +3,7 @@
 .SYNOPSIS
 Checks the local Windows x64 release and prints its title and Markdown checksum.
 .EXAMPLE
-powershell.exe -NoProfile -File .\scripts\Test-Release.ps1 -Tag v1.3.0
+powershell.exe -NoProfile -File .\scripts\Test-Release.ps1 -Tag v1.4.0
 .DESCRIPTION
 Defaults to the Cargo version's tag at HEAD and its full ZIP in tauri\dist.
 Supply -ExpectedSha256 to compare against a recorded digest. Without it the
