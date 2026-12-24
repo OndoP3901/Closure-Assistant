@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>可露希尔</title>
+    <link rel="stylesheet" href="pet.css" />
+  </head>
+  <body>
+    <canvas aria-label="可露希尔，点击播放语音，拖动移动窗口"></canvas>
+    <aside id="bubble" hidden role="status">
+      <svg viewBox="0 0 400 160" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <path
+            id="outline"
+            d="M48 109 C21 110 9 94 13 75 C6 55 20 37 46 36 C52 13 82 4 107 15 C124 2 149 3 166 12 C191 0 221 5 237 14 C260 3 287 8 303 20 C331 12 354 23 358 41 C382 42 394 58 387 76 C392 97 372 110 349 108 C333 125 305 125 286 116 C269 123 247 123 231 116 C227 128 231 143 246 154 C216 150 201 136 195 118 C173 125 150 121 138 115 C117 124 92 120 80 112 C68 116 55 115 48 109Z"
+          />
+        </defs>
+        <use href="#outline" class="shadow" transform="translate(5 4)" />
+        <use href="#outline" class="cloud" />
+        <g class="dots">
+          <ellipse cx="41" cy="52" rx="3.1" ry="2.4" />
+          <circle cx="50" cy="45" r="2" />
+          <circle cx="53" cy="54" r="1.5" />
+        </g>
+      </svg>
+      <div class="words">
+        <small id="bubbleLabel"></small>
+        <div id="bubbleText"></div>
+      </div>
+    </aside>
+    <section class="tools" hidden aria-label="桌宠设置">
+      <div class="row">
+        <select id="language" aria-label="配音语言">
+          <option value="ja">日语</option>
+          <option value="zh">中文</option>
+          <option value="en">英语</option>
+          <option value="ko">韩语</option>
+        </select>
+        <label
+          >音量 <input id="volume" type="range" min="0" max="100" /><span id="vol"></span></label
+        ><button id="close">收起</button>
+      </div>
+      <label><input type="checkbox" id="mute" />静音</label>
+      <details>
+        <summary>角色与气泡</summary>
+        <label><input type="checkbox" id="rest" />闲置 1 分钟后间歇播放待机动画</label>
+        <div id="appearance"></div>
+        <fieldset class="themes">
+          <legend>气泡主题</legend>
+          <label><input type="radio" name="bubbleTheme" value="auto" />跟随系统</label
+          ><label><input type="radio" name="bubbleTheme" value="light" />浅色</label
+          ><label><input type="radio" name="bubbleTheme" value="dark" />深色</label>
+        </fieldset>
+        <label
+          >朝向
+          <select id="mirror">
+            <option value="auto">自动</option>
+            <option value="always">镜像</option>
+            <option value="never">原向</option>
+          </select></label
+        >
+      </details>
+      <details>
+        <summary>配音、试听与队列</summary>
+        <label><input type="checkbox" id="voice" />播放配音</label
+        ><label><input type="checkbox" id="sound" />播放音效</label>
+        <label
+          >音效音量 <input id="fxvol" type="range" min="0" max="100" /><span
+            id="fxlabel"
+          ></span></label
+        ><label
+          >台词
+          <select id="clip"></select></label
+        ><button id="preview">试听</button>
+        <div id="caption"></div>
+        <label
+          >场景
+          <select id="scene"></select></label
+        ><label><input id="custom" type="checkbox" />使用自选队列</label>
+        <div id="queue"></div>
+      </details>
+      <details>
+        <summary>Codex</summary>
+        <div id="taskState">等待 Codex 事件</div>
+        <button id="launch">打开 Codex</button><button id="usage">查询官方用量</button
+        ><button id="theme">查看深色配色</button>
+        <pre id="metrics"></pre>
+      </details>
+      <button id="hide" hidden>隐藏桌宠</button> <button id="quit">退出桌宠</button>
+    </section>
+    <output role="status">正在加载…</output>
+    <script src="spine-canvas.js"></script>
+    <script type="module" src="pet.js"></script>
+  </body>
+</html>
